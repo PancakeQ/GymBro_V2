@@ -11,11 +11,9 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: [
-        "icons/icon.svg",
-        "icons/icon-192.png",
-        "icons/icon-512.png",
-        "icons/icon-maskable-512.png",
-        "icons/apple-touch-icon.png"
+        "icons/icon-192-lift.png",
+        "icons/icon-maskable-512-v2-lift.png",
+        "icons/apple-touch-icon-lift.png"
       ],
       manifest: {
         id: base,
@@ -30,19 +28,19 @@ export default defineConfig({
         start_url: base,
         icons: [
           {
-            src: `${base}icons/icon-192.png`,
+            src: `${base}icons/icon-192-lift.png`,
             sizes: "192x192",
             type: "image/png",
             purpose: "any"
           },
           {
-            src: `${base}icons/icon-512.png`,
+            src: `${base}icons/icon-maskable-512-v2-lift.png`,
             sizes: "512x512",
             type: "image/png",
             purpose: "any"
           },
           {
-            src: `${base}icons/icon-maskable-512.png`,
+            src: `${base}icons/icon-maskable-512-v2-lift.png`,
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable"
