@@ -1,0 +1,21 @@
+# Environment & secrets
+.env
+.env.*
+
+# Backup JSONs
+*_Backup.json
+*_backup.json
+*.backup.json
+
+# Dependencies & build output
+node_modules/
+dist/
+
+# Impeccable local/runtime artifacts
+.impeccable/config.local.json
+.impeccable/review/
+.impeccable/mocks/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
