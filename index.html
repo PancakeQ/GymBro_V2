@@ -19,7 +19,7 @@
   <script>
     (function () {
       try {
-        var raw = localStorage.getItem("gymbro_v2_prefs");
+        var raw = localStorage.getItem("gymbro_v2_app_prefs");
         var pref = raw ? (JSON.parse(raw).theme || "midnight") : "midnight";
         if (pref === "carbon") pref = "midnight";
         if (pref === "system") {

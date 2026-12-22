@@ -14,7 +14,7 @@
 - **Numerals**: `font-variant-numeric: tabular-nums` on all timers, weights, reps, volumes, 1RM, body metrics, and nutrition values.
 
 ## Layout & Interaction Patterns
-- **4-Tab Navigation**: `訓練` / `體態` / `紀錄` / `營養` + Settings, preserving all V1 workflows and `gymbro_v2_*` localStorage schema.
+- **4-Tab Navigation**: `訓練` / `體態` / `紀錄` / `營養` + Settings, preserving all V1 workflows while isolating V2 persistence under the `gymbro_v2_app_*` localStorage namespace.
 - **Compact Hero & Routine Collapse**: `#workout-session-bar` pairs daily volume with a compact dot + clock capsule (`#session-timer-trigger`). Starting a session smoothly collapses `#today-routine-collapse` via CSS Grid `1fr -> 0fr` (`280ms`), and expanding an exercise card auto-scrolls it cleanly beneath the header banner.
 - **Top-Anchored Search Sheets**: `#exercise-modal` and `#food-search-modal` slide down from the top (`modal-top-sheet`) so shrinking filtered results pull upward away from the mobile keyboard, with blur-first backdrop taps.
 - **Inline Pure-Tier Weight Wheel**: `.wheel-drum` supports pointer inertia, `role="spinbutton"`, keyboard arrows (`ArrowUp/Down/PageUp/PageDown`), and `snapWeightToTier()` when switching step tiers (`±0.5`, `±1`, `±2.5`).

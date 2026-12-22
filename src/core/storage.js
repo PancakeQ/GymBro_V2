@@ -3,17 +3,17 @@ import { DEFAULT_NUTRITION_PRESETS } from "../data/foods.js";
 import { BASE_EXERCISE_LIBRARY } from "../data/exercises.js";
 
 export const STORAGE_KEYS = {
-  workoutLogs: "gymbro_v2_workout_logs",
-  bodyLogs: "gymbro_v2_body_logs",
-  nutritionLogs: "gymbro_v2_nutrition_logs",
-  nutritionPresets: "gymbro_v2_nutrition_presets",
-  customExercises: "gymbro_v2_custom_exercises",
-  routines: "gymbro_v2_routines",
-  routineTemplates: "gymbro_v2_routine_templates",
-  prefs: "gymbro_v2_prefs",
-  todayDraft: "gymbro_v2_today_draft",
-  onboarded: "gymbro_v2_onboarded",
-  lastBackupAt: "gymbro_v2_last_backup_at"
+  workoutLogs: "gymbro_v2_app_workout_logs",
+  bodyLogs: "gymbro_v2_app_body_logs",
+  nutritionLogs: "gymbro_v2_app_nutrition_logs",
+  nutritionPresets: "gymbro_v2_app_nutrition_presets",
+  customExercises: "gymbro_v2_app_custom_exercises",
+  routines: "gymbro_v2_app_routines",
+  routineTemplates: "gymbro_v2_app_routine_templates",
+  prefs: "gymbro_v2_app_prefs",
+  todayDraft: "gymbro_v2_app_today_draft",
+  onboarded: "gymbro_v2_app_onboarded",
+  lastBackupAt: "gymbro_v2_app_last_backup_at"
 };
 
 export const DEFAULT_WEIGHT_RANGES = {
