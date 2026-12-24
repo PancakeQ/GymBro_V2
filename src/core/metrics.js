@@ -140,19 +140,18 @@ function normalizeExKey(name) {
 }
 
 function doesLoggedItemMatch(target, logged) {
+  const tEq = target.equip ? formatEquipmentLabel(target.equip, target.customEquip) : "";
+  const lEq = logged.equip ? formatEquipmentLabel(logged.equip, logged.customEquip) : "";
   const tId = target.libId || target.id || "";
   const lId = logged.libId || "";
   if (tId && tId !== "custom" && lId && lId === tId) {
+    if (tEq && lEq && tEq !== lEq) return false;
     return true;
   }
   const tName = normalizeExKey(target.rawName || target.name);
   const lName = normalizeExKey(logged.rawName || logged.name);
   if (!tName || !lName || tName !== lName) return false;
-  if (target.equip && logged.equip) {
-    const tEq = formatEquipmentLabel(target.equip, target.customEquip);
-    const lEq = formatEquipmentLabel(logged.equip, logged.customEquip);
-    if (tEq !== lEq) return false;
-  }
+  if (tEq && tEq !== lEq) return false;
   return true;
 }
 

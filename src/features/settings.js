@@ -1,4 +1,5 @@
 import { ROUTINE_PRESET_PACKS } from "../data/routines.js";
+import { EQUIPMENT_OPTIONS, formatEquipmentLabel, parseEquipmentState } from "../data/exercises.js";
 import {
   DEFAULT_WEIGHT_RANGES,
   STORAGE_KEYS,
@@ -6,12 +7,14 @@ import {
   buildBackupPayload,
   getDaysSinceLastBackup,
   getLastBackupTimestamp,
+  getMergedExercises,
   parseAndValidateBackup,
   recordLastBackupTimestamp,
   safeSaveStorage,
   sanitizeWeightRanges,
   savePrefs
 } from "../core/storage.js";
+import { clearVaultSnapshot } from "../core/vault.js";
 import { escapeHtml } from "../core/metrics.js";
 import { THEMES, applyTheme } from "../ui/theme.js";
 import { showToast } from "../ui/toast.js";
@@ -110,10 +113,12 @@ export function initSettingsModule(ctx) {
     const uEl = document.getElementById("pref-default-unit");
     const rEl = document.getElementById("pref-rest-sec");
     const sEl = document.getElementById("pref-rest-sound");
+    const nEl = document.getElementById("pref-rest-notify");
     const holdEl = document.getElementById("pref-hold-ms");
     if (uEl) uEl.value = state.prefs.defaultUnit || "kg";
     if (rEl) rEl.value = String(state.prefs.restSec || 90);
     if (sEl) sEl.value = state.prefs.restSound || "on";
+    if (nEl) nEl.value = state.prefs.restNotify || "on";
     if (holdEl) holdEl.value = String(state.prefs.holdMs || 400);
 
     ["small", "medium", "large"].forEach((tier) => {
@@ -132,6 +137,10 @@ export function initSettingsModule(ctx) {
   }
 
   function updateBackupStats() {
+    const exCountEl = document.getElementById("settings-ex-count-badge");
+    if (exCountEl) {
+      exCountEl.textContent = `${getMergedExercises(state).length} 個動作`;
+    }
     const badge = document.getElementById("backup-stats-badge");
     if (badge) {
       badge.textContent = `訓練 ${state.workoutLogs.length} · 體態 ${state.bodyLogs.length} · 飲食 ${state.nutritionLogs.length} · 課表 ${state.routines.length}`;
@@ -221,6 +230,14 @@ export function initSettingsModule(ctx) {
   document.getElementById("pref-rest-sound")?.addEventListener("change", (e) => {
     state.prefs.restSound = e.target.value === "off" ? "off" : "on";
     savePrefs(state.prefs);
+  });
+
+  document.getElementById("pref-rest-notify")?.addEventListener("change", (e) => {
+    state.prefs.restNotify = e.target.value === "off" ? "off" : "on";
+    savePrefs(state.prefs);
+    if (state.prefs.restNotify === "on" && typeof Notification !== "undefined" && Notification.permission === "default") {
+      try { Notification.requestPermission().catch(() => {}); } catch (_) {}
+    }
   });
 
   document.getElementById("pref-hold-ms")?.addEventListener("change", (e) => {
@@ -449,7 +466,8 @@ export function initSettingsModule(ctx) {
     openConfirmDeleteModal(
       "清除本機所有資料",
       "確定要清除所有訓練、體態、飲食與自訂設定嗎？此動作無法復原。",
-      () => {
+      async () => {
+        await clearVaultSnapshot();
         Object.values(STORAGE_KEYS).forEach((k) => {
           try { localStorage.removeItem(k); } catch (_) {}
         });
@@ -457,6 +475,261 @@ export function initSettingsModule(ctx) {
       }
     );
   });
+
+  // Exercise Library Manager (Add / Edit / Delete in Settings)
+  (function bindExerciseManager() {
+    const openBtn = document.getElementById("open-exercise-manager-btn");
+    const modal = document.getElementById("exercise-manager-modal");
+    const closeBtn = document.getElementById("ex-mgr-close-btn");
+    const addBtn = document.getElementById("ex-mgr-add-btn");
+    const form = document.getElementById("ex-mgr-form");
+    const formTitle = document.getElementById("ex-mgr-form-title");
+    const nameInp = document.getElementById("ex-mgr-name");
+    const catSel = document.getElementById("ex-mgr-cat");
+    const equipSel = document.getElementById("ex-mgr-equip");
+    const codeWrap = document.getElementById("ex-mgr-machine-wrap");
+    const codeInp = document.getElementById("ex-mgr-machine-code");
+    const weightInp = document.getElementById("ex-mgr-weight");
+    const unitSel = document.getElementById("ex-mgr-unit");
+    const repsInp = document.getElementById("ex-mgr-reps");
+    const setsInp = document.getElementById("ex-mgr-sets");
+    const tierSel = document.getElementById("ex-mgr-tier");
+    const cancelFormBtn = document.getElementById("ex-mgr-cancel-btn");
+    const saveFormBtn = document.getElementById("ex-mgr-save-btn");
+    const searchInp = document.getElementById("ex-mgr-search");
+    const listEl = document.getElementById("ex-mgr-list");
+    if (!modal || !listEl) return;
+
+    let activeCat = "all";
+    let editingExId = null;
+
+    if (equipSel) {
+      equipSel.innerHTML = EQUIPMENT_OPTIONS.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+    }
+
+    function syncMachineVisibility(shouldFocus = false) {
+      const isM = equipSel?.value === "機台";
+      codeWrap?.classList.toggle("hidden", !isM);
+      if (isM && shouldFocus) setTimeout(() => codeInp?.focus(), 30);
+    }
+
+    equipSel?.addEventListener("change", () => syncMachineVisibility(true));
+
+    function openForm(ex = null) {
+      editingExId = ex ? ex.id : null;
+      if (formTitle) formTitle.textContent = ex ? `編輯「${ex.name}」` : "新增自訂動作";
+      if (nameInp) nameInp.value = ex ? ex.name : "";
+      if (catSel) catSel.value = ex?.cat || "胸";
+      const eq = parseEquipmentState(ex?.equip, ex?.customEquip);
+      if (equipSel) equipSel.value = eq.base || "槓鈴";
+      if (codeInp) codeInp.value = eq.code || "";
+      if (weightInp) weightInp.value = String(ex?.weight ?? 20);
+      if (unitSel) unitSel.value = ex?.unit || state.prefs.defaultUnit || "kg";
+      if (repsInp) repsInp.value = String(ex?.reps ?? 12);
+      if (setsInp) setsInp.value = String(ex?.sets ?? 4);
+      if (tierSel) tierSel.value = ex?.weightTier || "medium";
+      syncMachineVisibility(false);
+      form?.classList.remove("hidden");
+      setTimeout(() => nameInp?.focus(), 40);
+    }
+
+    function renderExList() {
+      const q = (searchInp?.value || "").trim().toLowerCase();
+      const all = getMergedExercises(state).filter((ex) => {
+        if (activeCat !== "all" && ex.cat !== activeCat) return false;
+        if (!q) return true;
+        const eqLabel = formatEquipmentLabel(ex.equip, ex.customEquip).toLowerCase();
+        return ex.name.toLowerCase().includes(q) || (ex.cat || "").toLowerCase().includes(q) || eqLabel.includes(q);
+      });
+
+      if (!all.length) {
+        listEl.innerHTML = `<div class="text-xs text-muted text-center py-6">找不到符合條件的動作</div>`;
+        return;
+      }
+
+      listEl.innerHTML = all
+        .map((ex) => {
+          const eqLabel = formatEquipmentLabel(ex.equip, ex.customEquip);
+          return `
+            <div class="flex items-center justify-between gap-2 gb-tile px-3.5 py-2.5 text-xs">
+              <div class="min-w-0 flex-1">
+                <div class="font-bold text-ink truncate">${escapeHtml(ex.name)}</div>
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[10px]">${escapeHtml(ex.cat || "其他")}</span>
+                  <span class="px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[10px]">${escapeHtml(eqLabel)}</span>
+                  <span class="text-[11px] text-muted tabular-nums">${ex.weight} ${escapeHtml(ex.unit || "kg")} · ${escapeHtml(ex.reps)}×${ex.sets}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-mgr-edit="${escapeHtml(ex.id)}" aria-label="編輯 ${escapeHtml(ex.name)}" class="ex-mgr-edit-btn w-9 h-9 rounded-full bg-surface text-muted hover:text-accent flex items-center justify-center">
+                  ${iconHtml("edit", "w-4 h-4")}
+                </button>
+                <button type="button" data-mgr-del="${escapeHtml(ex.id)}" aria-label="刪除 ${escapeHtml(ex.name)}" class="ex-mgr-del-btn w-9 h-9 rounded-full bg-surface text-muted hover:text-danger flex items-center justify-center">
+                  ${iconHtml("trash", "w-4 h-4")}
+                </button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      listEl.querySelectorAll(".ex-mgr-edit-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = getMergedExercises(state).find((x) => x.id === btn.dataset.mgrEdit);
+          if (target) openForm(target);
+        });
+      });
+
+      listEl.querySelectorAll(".ex-mgr-del-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.mgrDel;
+          const target = getMergedExercises(state).find((x) => x.id === id);
+          if (!target) return;
+          openConfirmDeleteModal(
+            "刪除動作",
+            `確定要從動作庫移除「${target.name}」嗎？（既有訓練歷史紀錄會保留）`,
+            () => {
+              const customIdx = state.customExercises.findIndex((x) => x.id === id);
+              if (customIdx >= 0) {
+                const removed = state.customExercises.splice(customIdx, 1)[0];
+                safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
+                showToast(`已移除「${removed.name}」`, {
+                  onUndo: () => {
+                    state.customExercises.splice(customIdx, 0, removed);
+                    safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
+                    renderExList();
+                    updateBackupStats();
+                    onRoutinesChanged?.();
+                  }
+                });
+              } else {
+                if (!state.hiddenExercises.includes(id)) {
+                  state.hiddenExercises.push(id);
+                  safeSaveStorage(STORAGE_KEYS.hiddenExercises, state.hiddenExercises);
+                }
+                showToast(`已移除「${target.name}」`, {
+                  onUndo: () => {
+                    state.hiddenExercises = state.hiddenExercises.filter((x) => x !== id);
+                    safeSaveStorage(STORAGE_KEYS.hiddenExercises, state.hiddenExercises);
+                    renderExList();
+                    updateBackupStats();
+                    onRoutinesChanged?.();
+                  }
+                });
+              }
+              renderExList();
+              updateBackupStats();
+              onRoutinesChanged?.();
+            }
+          );
+        });
+      });
+    }
+
+    openBtn?.addEventListener("click", () => {
+      form?.classList.add("hidden");
+      if (searchInp) searchInp.value = "";
+      renderExList();
+      modal.classList.remove("hidden");
+    });
+
+    closeBtn?.addEventListener("click", () => {
+      form?.classList.add("hidden");
+      modal.classList.add("hidden");
+    });
+
+    modal.addEventListener("click", (e) => {
+      const ae = document.activeElement;
+      const focused = ae && modal.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "SELECT" || ae.tagName === "TEXTAREA");
+      if (e.target === modal) {
+        if (focused) { ae.blur(); return; }
+        form?.classList.add("hidden");
+        modal.classList.add("hidden");
+      } else if (focused && !e.target.closest("input, select, textarea, button, label")) {
+        ae.blur();
+      }
+    });
+
+    addBtn?.addEventListener("click", () => openForm(null));
+    cancelFormBtn?.addEventListener("click", () => {
+      editingExId = null;
+      form?.classList.add("hidden");
+    });
+
+    saveFormBtn?.addEventListener("click", () => {
+      const name = (nameInp?.value || "").trim();
+      if (!name) {
+        showToast("請輸入動作名稱");
+        nameInp?.focus();
+        return;
+      }
+      const rawEquip = equipSel?.value || "槓鈴";
+      const code = codeInp ? codeInp.value.trim().replace(/^機[台臺]\s*[-－—]?\s*/, "") : "";
+      const equip = rawEquip === "機台" && code ? `機台-${code}` : rawEquip;
+      const customEquip = rawEquip === "機台" ? code : "";
+      const payload = {
+        name,
+        cat: catSel?.value || "胸",
+        equip,
+        customEquip,
+        weight: Math.max(0, parseFloat(weightInp?.value) || 0),
+        unit: unitSel?.value === "lbs" ? "lbs" : "kg",
+        reps: (repsInp?.value || "").trim() || "12",
+        sets: Math.max(1, Math.min(12, parseInt(setsInp?.value, 10) || 4)),
+        weightTier: tierSel?.value || "medium"
+      };
+
+      if (editingExId) {
+        const customIdx = state.customExercises.findIndex((x) => x.id === editingExId);
+        if (customIdx >= 0) {
+          state.customExercises[customIdx] = { ...state.customExercises[customIdx], ...payload };
+          safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
+        } else {
+          state.exerciseOverrides[editingExId] = payload;
+          safeSaveStorage(STORAGE_KEYS.exerciseOverrides, state.exerciseOverrides);
+        }
+        (state.routines || []).forEach((r) => {
+          (r.cards || []).forEach((c) => {
+            if (c.libId === editingExId) {
+              c.name = payload.name;
+              c.cat = payload.cat;
+              c.equip = payload.equip;
+              c.customEquip = payload.customEquip;
+              c.weightTier = payload.weightTier;
+            }
+          });
+        });
+        safeSaveStorage(STORAGE_KEYS.routines, state.routines);
+      } else {
+        state.customExercises.unshift({
+          id: "custom_ex_" + Date.now(),
+          ...payload,
+          cue: "依當日體感控制離心與呼吸"
+        });
+        safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
+      }
+
+      editingExId = null;
+      form?.classList.add("hidden");
+      renderExList();
+      updateBackupStats();
+      onRoutinesChanged?.();
+    });
+
+    searchInp?.addEventListener("input", renderExList);
+    modal.querySelectorAll(".ex-mgr-cat-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCat = btn.dataset.mgrCat;
+        modal.querySelectorAll(".ex-mgr-cat-btn").forEach((b) => {
+          const on = b.dataset.mgrCat === activeCat;
+          b.className = on
+            ? "ex-mgr-cat-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0"
+            : "ex-mgr-cat-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated text-muted whitespace-nowrap shrink-0";
+        });
+        renderExList();
+      });
+    });
+  })();
 
   function renderSettingsPage() {
     resetWipeSwipe();

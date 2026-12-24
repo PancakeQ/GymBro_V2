@@ -5,8 +5,10 @@ import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal } from "../ui/modal.js";
 import { bindLongPress } from "../ui/gestures.js";
 import { getChartThemeColors } from "../ui/theme.js";
+import { updateSlidingThumb } from "../ui/animations.js";
 
 let bodyChartInstance = null;
+let activeBodyPage = 0; // 0: today input + KPIs, 1: trend chart + history
 let activeBodyMetric = "weight";
 let activeBodyPeriod = "all";
 let editingBodyIdx = null;
@@ -38,6 +40,49 @@ function getBodyFatAdvice(fatPct, gender) {
 
 export function initBodyModule(ctx) {
   const { state, onBodyWeightChanged, onDataChanged } = ctx;
+
+  const BODY_PAGE_IDS = ["body-page-input", "body-page-trends"];
+
+  function syncBodyViewportHeight() {
+    const vp = document.getElementById("body-swipe-viewport");
+    const activeEl = document.getElementById(BODY_PAGE_IDS[activeBodyPage]);
+    if (!vp || !activeEl) return;
+    const h = activeEl.offsetHeight;
+    if (h > 0) vp.style.height = `${h}px`;
+  }
+
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => syncBodyViewportHeight());
+    BODY_PAGE_IDS.forEach((pid) => {
+      const el = document.getElementById(pid);
+      if (el) ro.observe(el);
+    });
+  }
+
+  function setBodyPage(pageIdx) {
+    activeBodyPage = Math.max(0, Math.min(1, pageIdx));
+    const track = document.getElementById("body-track");
+    if (track) track.style.transform = `translateX(-${activeBodyPage * 100}%)`;
+
+    document.querySelectorAll("#body-dots [data-body-dot]").forEach((d, idx) => {
+      d.className =
+        idx === activeBodyPage
+          ? "w-4 h-1.5 rounded-full bg-accent transition-[width,background-color]"
+          : "w-1.5 h-1.5 rounded-full bg-border-strong transition-[width,background-color]";
+    });
+
+    updateSlidingThumb(document.getElementById("body-seg-tabs"), activeBodyPage, 2);
+    document.querySelectorAll("#body-seg-tabs [data-body-tab]").forEach((b, idx) => {
+      const isActive = idx === activeBodyPage;
+      b.setAttribute("aria-selected", isActive ? "true" : "false");
+      b.className = isActive
+        ? "body-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-bold text-accent-ink transition-colors"
+        : "body-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors";
+    });
+
+    if (activeBodyPage === 1) renderBodyChart();
+    requestAnimationFrame(syncBodyViewportHeight);
+  }
 
   function syncBodySaveButtonState() {
     const btn = document.getElementById("body-save-btn");
@@ -72,6 +117,7 @@ export function initBodyModule(ctx) {
       waist: { label: "腰圍 (cm)", unit: "cm", color: theme.s1 }
     };
     const meta = metricMeta[activeBodyMetric] || metricMeta.weight;
+    const fullDates = sorted.length ? sorted.map((d) => d.date) : [];
     const labels = sorted.length ? sorted.map((d) => d.date.slice(5)) : ["尚無紀錄"];
     const values = sorted.length
       ? sorted.map((d) => {
@@ -119,15 +165,20 @@ export function initBodyModule(ctx) {
             borderWidth: 2.2,
             tension: 0.3,
             spanGaps: true,
-            pointRadius: validVals.length <= 12 ? 3 : 0,
-            pointHoverRadius: 5,
-            pointHitRadius: 14
+            pointRadius: validVals.length === 1 ? 4 : 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: meta.color,
+            pointHoverBorderColor: theme.ink,
+            pointHoverBorderWidth: 2,
+            pointHitRadius: 24
           }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
             labels: {
@@ -145,7 +196,14 @@ export function initBodyModule(ctx) {
             titleColor: theme.ink,
             bodyColor: theme.ink,
             borderColor: theme.border,
-            borderWidth: 1
+            borderWidth: 1,
+            callbacks: {
+              title: (items) => {
+                const idx = items?.[0]?.dataIndex;
+                return (typeof idx === "number" && fullDates[idx]) || items?.[0]?.label || "";
+              },
+              label: (ctxTip) => `${meta.label}：${ctxTip.parsed.y} ${meta.unit}`
+            }
           }
         },
         scales: {
@@ -366,7 +424,48 @@ export function initBodyModule(ctx) {
 
     syncBodySaveButtonState();
     renderBodyChart();
+    requestAnimationFrame(syncBodyViewportHeight);
   }
+
+  document.querySelectorAll("#body-dots [data-body-dot]").forEach((dot) => {
+    dot.addEventListener("click", () => setBodyPage(parseInt(dot.dataset.bodyDot, 10)));
+  });
+
+  document.querySelectorAll("#body-seg-tabs [data-body-tab]").forEach((tabBtn) => {
+    tabBtn.addEventListener("click", () => setBodyPage(parseInt(tabBtn.dataset.bodyTab, 10)));
+  });
+
+  (function setupBodySwipe() {
+    const vp = document.getElementById("body-swipe-viewport");
+    if (!vp) return;
+    let startX = 0;
+    let startY = 0;
+    let isTracking = false;
+    vp.addEventListener(
+      "touchstart",
+      (e) => {
+        if (e.touches.length !== 1) return;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        isTracking = true;
+      },
+      { passive: true }
+    );
+    vp.addEventListener(
+      "touchend",
+      (e) => {
+        if (!isTracking || !e.changedTouches.length) return;
+        isTracking = false;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0) setBodyPage(activeBodyPage + 1);
+          else setBodyPage(activeBodyPage - 1);
+        }
+      },
+      { passive: true }
+    );
+  })();
 
   document.getElementById("body-date")?.addEventListener("change", syncBodySaveButtonState);
 
@@ -426,6 +525,8 @@ export function initBodyModule(ctx) {
   });
 
   return {
+    setBodyPage,
+    getActiveBodyPage: () => activeBodyPage,
     renderBodySection,
     renderBodyChart
   };

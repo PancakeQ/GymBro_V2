@@ -14,7 +14,9 @@
     overscroll-behavior: none;
     background-color: var(--gb-canvas);
     color: var(--gb-ink);
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
+    user-select: none;
+    -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -326,6 +328,7 @@ button:not(:disabled):active {
   opacity: 0;
   margin-top: 0 !important;
   pointer-events: none;
+  visibility: hidden;
 }
 .routine-collapse-inner {
   overflow: hidden;
@@ -482,6 +485,9 @@ button:not(:disabled):active {
   0% { opacity: 1; transform: translateY(0); }
   28% { opacity: 1; transform: translateY(-14px); }
   100% { opacity: 0; transform: translateY(105%); }
+}
+.modal-backdrop-anim {
+  touch-action: pan-x pan-y;
 }
 .modal-backdrop-anim:not(.hidden) {
   animation: modalBackdropIn 180ms ease-out forwards;

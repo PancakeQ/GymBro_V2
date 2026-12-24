@@ -5,7 +5,7 @@ import {
   parseEquipmentState
 } from "../data/exercises.js";
 import { ROUTINE_PRESET_PACKS } from "../data/routines.js";
-import { STORAGE_KEYS, safeLoadStorage, safeSaveStorage } from "../core/storage.js";
+import { STORAGE_KEYS, getMergedExercises, safeLoadStorage, safeSaveStorage } from "../core/storage.js";
 import {
   buildRoutineFullTitle,
   calcCompletedItemVolume,
@@ -32,7 +32,8 @@ import {
   getWeightWheelOptions,
   initWheelDrums,
   renderWheelPicker,
-  snapWeightToTier
+  snapWeightToTier,
+  flushActiveWheels
 } from "../ui/wheel.js";
 
 export function initWorkoutModule(ctx) {
@@ -113,10 +114,11 @@ export function initWorkoutModule(ctx) {
 
   function getAllExercises() {
     const aliasMap = getUserExerciseAliasMap();
-    const mappedBase = BASE_EXERCISE_LIBRARY.map((ex) =>
-      aliasMap.has(ex.id) ? { ...ex, name: aliasMap.get(ex.id), defaultName: ex.name } : ex
+    return getMergedExercises(state).map((ex) =>
+      ex.isBase && !state.exerciseOverrides?.[ex.id]?.name && aliasMap.has(ex.id)
+        ? { ...ex, name: aliasMap.get(ex.id), defaultName: ex.name }
+        : ex
     );
-    return [...state.customExercises, ...mappedBase];
   }
 
   function getExerciseById(id) {
@@ -340,17 +342,10 @@ export function initWorkoutModule(ctx) {
     if (targetId && targetId !== "custom") {
       for (const log of sorted) {
         for (const it of log.items || []) {
-          if (it.libId === targetId) return it;
-        }
-      }
-    }
-
-    if (targetName && targetEqLabel) {
-      for (const log of sorted) {
-        for (const it of log.items || []) {
-          if (getBaseExerciseName(it).toLowerCase() !== targetName) continue;
-          const eqLabel = it.equip ? formatEquipmentLabel(it.equip, it.customEquip) : "";
-          if (eqLabel === targetEqLabel) return it;
+          if (it.libId !== targetId) continue;
+          const itEqLabel = it.equip ? formatEquipmentLabel(it.equip, it.customEquip) : "";
+          if (targetEqLabel && itEqLabel && targetEqLabel !== itEqLabel) continue;
+          return it;
         }
       }
     }
@@ -358,7 +353,10 @@ export function initWorkoutModule(ctx) {
     if (targetName) {
       for (const log of sorted) {
         for (const it of log.items || []) {
-          if (getBaseExerciseName(it).toLowerCase() === targetName) return it;
+          if (getBaseExerciseName(it).toLowerCase() !== targetName) continue;
+          const eqLabel = it.equip ? formatEquipmentLabel(it.equip, it.customEquip) : "";
+          if (targetEqLabel && eqLabel !== targetEqLabel) continue;
+          return it;
         }
       }
     }
@@ -694,7 +692,7 @@ export function initWorkoutModule(ctx) {
                     <span>參考 ${escapeHtml(refData.summary)}</span>
                     ${
                       prData.appearances > 0
-                        ? `<span class="text-highlight font-bold">PR ${prData.maxWeightRaw} ${escapeHtml(prData.maxWeightUnit)} · 1RM ${prData.best1RMKg} kg</span>`
+                        ? `<span class="text-muted font-medium">PR ${prData.maxWeightRaw} ${escapeHtml(prData.maxWeightUnit)}</span>`
                         : ""
                     }
                   </div>
@@ -862,6 +860,7 @@ export function initWorkoutModule(ctx) {
     document.querySelectorAll(".today-set-done-btn").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
+        flushActiveWheels();
         const idx = parseInt(btn.dataset.idx, 10);
         const sIdx = parseInt(btn.dataset.setIdx, 10);
         const item = todayPlanItems[idx];
@@ -1307,6 +1306,7 @@ export function initWorkoutModule(ctx) {
       const collapsed = workoutSession.status !== "idle";
       routineCollapse.classList.toggle("is-collapsed", collapsed);
       routineCollapse.setAttribute("aria-hidden", collapsed ? "true" : "false");
+      routineCollapse.inert = collapsed;
     }
 
     if (workoutSession.status === "idle") {
@@ -1484,8 +1484,63 @@ export function initWorkoutModule(ctx) {
     if (rem <= 0) {
       if (restTimer.intervalId) { clearInterval(restTimer.intervalId); restTimer.intervalId = null; }
       playRestDoneChime();
+      if (document.hidden) showLocalRestDoneNotification();
       stopRestTimer(true);
       triggerRestDoneFlash();
+    }
+  }
+
+  function ensureRestNotifyPermission() {
+    if (state.prefs.restNotify === "off") return;
+    if (typeof Notification === "undefined" || Notification.permission !== "default") return;
+    try {
+      Notification.requestPermission().catch(() => {});
+    } catch (_) {}
+  }
+
+  function postRestSwMessage(payload) {
+    if (!("serviceWorker" in navigator)) return;
+    const ctrl = navigator.serviceWorker.controller;
+    if (ctrl) {
+      ctrl.postMessage(payload);
+      return;
+    }
+    navigator.serviceWorker.ready
+      .then((reg) => {
+        if (reg && reg.active) reg.active.postMessage(payload);
+      })
+      .catch(() => {});
+  }
+
+  function scheduleSwRestNotification(endAtMs) {
+    if (state.prefs.restNotify === "off") return;
+    if (typeof Notification !== "undefined" && Notification.permission !== "granted") return;
+    postRestSwMessage({
+      type: "SCHEDULE_REST_NOTIFY",
+      endAtMs,
+      title: "休息結束！",
+      body: "準備開始下一組訓練",
+      icon: "./icons/icon-192-lift-pad.png"
+    });
+  }
+
+  function cancelSwRestNotification() {
+    postRestSwMessage({ type: "CANCEL_REST_NOTIFY" });
+  }
+
+  function showLocalRestDoneNotification() {
+    if (state.prefs.restNotify === "off") return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const opts = {
+      body: "準備開始下一組訓練",
+      icon: "./icons/icon-192-lift-pad.png",
+      tag: "gymbro-rest-done",
+      renotify: true
+    };
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => reg?.showNotification?.("休息結束！", opts))
+        .catch(() => {});
     }
   }
 
@@ -1499,6 +1554,8 @@ export function initWorkoutModule(ctx) {
     restTimer.intervalId = setInterval(renderRestTimerUI, 250);
     renderRestTimerUI();
     saveTodayDraft();
+    ensureRestNotifyPermission();
+    scheduleSwRestNotification(restTimer.endAtMs);
   }
 
   function adjustRestTimer(deltaSec) {
@@ -1508,6 +1565,7 @@ export function initWorkoutModule(ctx) {
     restTimer.totalSec = Math.max(restTimer.totalSec, nextRem);
     restTimer.endAtMs = Date.now() + nextRem * 1000;
     renderRestTimerUI();
+    scheduleSwRestNotification(restTimer.endAtMs);
   }
 
   function stopRestTimer(silent = false) {
@@ -1515,6 +1573,7 @@ export function initWorkoutModule(ctx) {
     restTimer.active = false;
     restTimer.remainingSec = 0;
     restTimer.endAtMs = null;
+    if (!silent) cancelSwRestNotification();
     hideRestBarSmoothly();
     saveTodayDraft();
   }
@@ -1709,6 +1768,7 @@ export function initWorkoutModule(ctx) {
   }
 
   function requestSaveTodayWorkout() {
+    flushActiveWheels();
     let doneSets = 0;
     let uncheckedSets = 0;
     let doneExercises = 0;
@@ -1839,14 +1899,6 @@ export function initWorkoutModule(ctx) {
     closeExerciseActionSheet();
     if (idx !== null && todayPlanItems[idx]) openExerciseModal("swap", idx);
   });
-  document.getElementById("ex-sheet-edit-btn")?.addEventListener("click", () => {
-    const idx = activeExerciseSheetIdx;
-    closeExerciseActionSheet();
-    if (idx !== null && todayPlanItems[idx]) {
-      todayPlanItems[idx].editing = true;
-      renderTodayPage();
-    }
-  });
   document.getElementById("ex-sheet-delete-btn")?.addEventListener("click", () => {
     const idx = activeExerciseSheetIdx;
     closeExerciseActionSheet();
@@ -1946,7 +1998,7 @@ export function initWorkoutModule(ctx) {
               ? `上次 ${lastW} ${lastUnit} · 最佳 ${pr.maxWeightRaw} ${pr.maxWeightUnit}`
               : `上次 ${lastW} ${lastUnit}`
             : pr.appearances > 0
-            ? `最佳：${pr.maxWeightRaw} ${pr.maxWeightUnit} · 1RM ${pr.best1RMKg} kg`
+            ? `最佳：${pr.maxWeightRaw} ${pr.maxWeightUnit}`
             : `預設：${ex.weight} ${state.prefs.defaultUnit || ex.unit} · ${ex.reps}×${ex.sets}`;
         return `
           <button type="button" data-pick-id="${escapeHtml(ex.id)}" class="pick-ex-card text-left bg-elevated hover:ring-1 hover:ring-accent/60 rounded-2xl p-3 flex flex-col justify-between gap-1.5">

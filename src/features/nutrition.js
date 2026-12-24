@@ -709,47 +709,113 @@ export function initNutritionModule(ctx) {
     };
   })();
 
-  // Taiwan 186 Food Library Search Modal
+  // Taiwan Food Library + Custom Food Combos Search Modal
   (function bindFoodSearchModal() {
     const modal = document.getElementById("food-search-modal");
     const openBtn = document.getElementById("nut-food-search-open-btn");
     const closeBtn = document.getElementById("food-search-close-btn");
+    const comboOpenBtn = document.getElementById("food-combo-open-btn");
     const searchInp = document.getElementById("food-search-input");
     const listEl = document.getElementById("food-search-list");
     const countEl = document.getElementById("food-lib-count");
     if (!modal || !listEl) return;
 
-    if (countEl) countEl.textContent = `(${TAIWAN_FITNESS_FOODS.length} 筆)`;
     let activeCat = "all";
 
-    function renderFoodResults() {
-      const q = (searchInp?.value || "").trim().toLowerCase();
-      const filtered = TAIWAN_FITNESS_FOODS.filter((f) => {
-        if (activeCat !== "all" && f.cat !== activeCat) return false;
-        if (q && !f.name.toLowerCase().includes(q) && !f.cat.toLowerCase().includes(q) && !f.unit.toLowerCase().includes(q) && !(f.tags || "").toLowerCase().includes(q)) {
-          return false;
-        }
-        return true;
+    function computeComboTotals(combo) {
+      let kcal = 0;
+      let prot = 0;
+      let carbs = 0;
+      let fat = 0;
+      const parts = [];
+      (combo.items || []).forEach((it) => {
+        const mult = parseFloat(it.qty) || 1;
+        kcal += (parseFloat(it.kcal) || 0) * mult;
+        prot += (parseFloat(it.prot) || 0) * mult;
+        carbs += (parseFloat(it.carbs) || 0) * mult;
+        fat += (parseFloat(it.fat) || 0) * mult;
+        parts.push(`${it.name}×${mult}`);
       });
+      return {
+        id: combo.id,
+        isCombo: true,
+        name: combo.name,
+        cat: "我的組合",
+        unit: "1 組",
+        summary: parts.join(" + "),
+        kcal: Math.round(kcal),
+        prot: Math.round(prot * 10) / 10,
+        carbs: Math.round(carbs * 10) / 10,
+        fat: Math.round(fat * 10) / 10,
+        items: combo.items || []
+      };
+    }
+
+    function updateFoodLibCount() {
+      const combosCount = Array.isArray(state.foodCombos) ? state.foodCombos.length : 0;
+      if (countEl) {
+        countEl.textContent = combosCount > 0 ? `(${TAIWAN_FITNESS_FOODS.length} + ${combosCount}組合)` : `(${TAIWAN_FITNESS_FOODS.length} 筆)`;
+      }
+    }
+    updateFoodLibCount();
+
+    function renderFoodResults() {
+      updateFoodLibCount();
+      const q = (searchInp?.value || "").trim().toLowerCase();
+      const comboFoods = (state.foodCombos || []).map(computeComboTotals);
+
+      let filtered = [];
+      if (activeCat === "__combos__") {
+        filtered = comboFoods.filter((c) => !q || c.name.toLowerCase().includes(q) || c.summary.toLowerCase().includes(q));
+      } else if (activeCat === "all") {
+        const matchedCombos = comboFoods.filter((c) => !q || c.name.toLowerCase().includes(q) || c.summary.toLowerCase().includes(q));
+        const matchedSingles = TAIWAN_FITNESS_FOODS.filter(
+          (f) => !q || f.name.toLowerCase().includes(q) || f.cat.toLowerCase().includes(q) || f.unit.toLowerCase().includes(q) || (f.tags || "").toLowerCase().includes(q)
+        );
+        filtered = [...matchedCombos, ...matchedSingles];
+      } else {
+        filtered = TAIWAN_FITNESS_FOODS.filter((f) => {
+          if (f.cat !== activeCat) return false;
+          if (q && !f.name.toLowerCase().includes(q) && !f.cat.toLowerCase().includes(q) && !f.unit.toLowerCase().includes(q) && !(f.tags || "").toLowerCase().includes(q)) {
+            return false;
+          }
+          return true;
+        });
+      }
+
       if (!filtered.length) {
-        listEl.innerHTML = `<div class="text-xs text-muted text-center py-6">找不到符合「${escapeHtml(q)}」的食物，可直接關閉並手動輸入。</div>`;
+        listEl.innerHTML =
+          activeCat === "__combos__" && !q
+            ? `<div class="text-xs text-muted text-center py-6 space-y-2"><div>尚未建立任何食物組合</div><button type="button" id="food-combo-empty-create" class="px-4 py-1.5 rounded-full bg-done text-done-ink font-bold">+ 建立第一個組合</button></div>`
+            : `<div class="text-xs text-muted text-center py-6">找不到符合「${escapeHtml(q)}」的食物，可直接關閉並手動輸入。</div>`;
+        document.getElementById("food-combo-empty-create")?.addEventListener("click", () => openFoodComboModal(null));
         return;
       }
+
       listEl.innerHTML = filtered
         .map((f, idx) => {
           const isSaved = findPresetIndexByName(f.name) !== -1;
+          const badgeCls = f.isCombo ? "gb-pill-done font-bold" : "bg-surface text-muted";
+          const subLine = f.isCombo
+            ? `${escapeHtml(f.summary || "自訂組合")} · <span class="text-accent font-semibold">${f.kcal} kcal</span> · <span class="text-done font-semibold">P${f.prot}g</span> · C${f.carbs}g · F${f.fat}g`
+            : `${escapeHtml(f.unit)} · <span class="text-accent font-semibold">${f.kcal} kcal</span> · <span class="text-done font-semibold">P${f.prot}g</span> · C${f.carbs}g · F${f.fat}g`;
           return `
             <div data-fitem="${idx}" class="food-row-item flex items-center justify-between gap-2 gb-tile hover:opacity-90 px-3.5 py-2.5 text-xs cursor-pointer">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
                   <span class="font-bold text-ink truncate">${escapeHtml(f.name)}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-surface text-[10px] text-muted shrink-0">${escapeHtml(f.cat)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] shrink-0 ${badgeCls}">${escapeHtml(f.cat)}</span>
                 </div>
                 <div class="text-[11px] text-muted tabular-nums mt-0.5 truncate">
-                  ${escapeHtml(f.unit)} · <span class="text-accent font-semibold">${f.kcal} kcal</span> · <span class="text-done font-semibold">P${f.prot}g</span> · C${f.carbs}g · F${f.fat}g
+                  ${subLine}
                 </div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
+                ${
+                  f.isCombo
+                    ? `<button type="button" data-fcombo-edit="${escapeHtml(f.id)}" aria-label="編輯組合 ${escapeHtml(f.name)}" class="food-combo-edit-btn w-9 h-9 rounded-full bg-surface text-muted hover:text-accent flex items-center justify-center">${iconHtml("edit", "w-3.5 h-3.5")}</button>`
+                    : ""
+                }
                 <button type="button" data-fsave="${idx}" aria-pressed="${isSaved ? "true" : "false"}" aria-label="${isSaved ? "從常用快捷移除" : "存成常用快捷"}" class="food-save-preset-btn w-9 h-9 rounded-full flex items-center justify-center ${isSaved ? "gb-pill-warn" : "bg-surface text-muted hover:text-warn"}">${iconHtml(isSaved ? "star-fill" : "star", "w-4 h-4")}</button>
                 <button type="button" data-fadd="${idx}" class="food-quick-add-btn ripple-host min-h-[34px] px-3 rounded-full bg-accent text-accent-ink font-bold">+1×</button>
               </div>
@@ -762,6 +828,14 @@ export function initNutritionModule(ctx) {
         row.addEventListener("click", () => {
           const f = filtered[parseInt(row.dataset.fitem, 10)];
           if (f && typeof openFoodPortionModal === "function") openFoodPortionModal(f);
+        });
+      });
+
+      listEl.querySelectorAll(".food-combo-edit-btn").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const combo = (state.foodCombos || []).find((c) => c.id === btn.dataset.fcomboEdit);
+          if (combo) openFoodComboModal(combo);
         });
       });
 
@@ -812,6 +886,200 @@ export function initNutritionModule(ctx) {
         });
       });
     }
+
+    // Custom Food Combo Builder Modal
+    const comboModal = document.getElementById("food-combo-modal");
+    const comboTitle = document.getElementById("combo-food-modal-title");
+    const comboCloseBtn = document.getElementById("combo-food-close-btn");
+    const comboNameInp = document.getElementById("combo-food-name");
+    const comboSearchInp = document.getElementById("combo-food-search");
+    const comboPickerList = document.getElementById("combo-food-picker-list");
+    const comboSelectedList = document.getElementById("combo-food-selected-list");
+    const comboDeleteBtn = document.getElementById("combo-food-delete-btn");
+    const comboSaveBtn = document.getElementById("combo-food-save-btn");
+
+    let editingComboId = null;
+    let draftComboItems = [];
+
+    function renderComboSummaryAndSelected() {
+      let kcal = 0;
+      let prot = 0;
+      let carbs = 0;
+      let fat = 0;
+      draftComboItems.forEach((it) => {
+        const q = parseFloat(it.qty) || 1;
+        kcal += (parseFloat(it.kcal) || 0) * q;
+        prot += (parseFloat(it.prot) || 0) * q;
+        carbs += (parseFloat(it.carbs) || 0) * q;
+        fat += (parseFloat(it.fat) || 0) * q;
+      });
+      const kEl = document.getElementById("combo-food-sum-kcal");
+      const pEl = document.getElementById("combo-food-sum-prot");
+      const cEl = document.getElementById("combo-food-sum-carbs");
+      const fEl = document.getElementById("combo-food-sum-fat");
+      if (kEl) kEl.textContent = `${Math.round(kcal)}`;
+      if (pEl) pEl.textContent = `${Math.round(prot * 10) / 10}g`;
+      if (cEl) cEl.textContent = `${Math.round(carbs * 10) / 10}g`;
+      if (fEl) fEl.textContent = `${Math.round(fat * 10) / 10}g`;
+
+      if (!comboSelectedList) return;
+      if (!draftComboItems.length) {
+        comboSelectedList.innerHTML = `<div class="text-muted py-2 text-center bg-elevated/60 rounded-2xl">請從下方搜尋並點選單品加入組合</div>`;
+        return;
+      }
+      comboSelectedList.innerHTML = draftComboItems
+        .map((it, i) => `
+          <div class="flex items-center justify-between gap-2 gb-tile px-3 py-2">
+            <div class="min-w-0 flex-1">
+              <div class="font-bold text-ink truncate">${escapeHtml(it.name)}</div>
+              <div class="text-[10px] text-muted tabular-nums">${Math.round(it.kcal * it.qty)} kcal · P${Math.round(it.prot * it.qty * 10) / 10}g</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0 tabular-nums">
+              <button type="button" data-cs-dec="${i}" class="w-7 h-7 rounded-full bg-surface text-ink font-bold">−</button>
+              <span class="min-w-[34px] text-center font-bold text-accent">${it.qty}×</span>
+              <button type="button" data-cs-inc="${i}" class="w-7 h-7 rounded-full bg-surface text-ink font-bold">+</button>
+              <button type="button" data-cs-rm="${i}" class="w-7 h-7 rounded-full bg-surface text-muted hover:text-danger ml-0.5">×</button>
+            </div>
+          </div>
+        `)
+        .join("");
+
+      comboSelectedList.querySelectorAll("[data-cs-dec]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const i = parseInt(b.dataset.csDec, 10);
+          const next = Math.round((draftComboItems[i].qty - 0.5) * 10) / 10;
+          if (next <= 0) draftComboItems.splice(i, 1);
+          else draftComboItems[i].qty = next;
+          renderComboSummaryAndSelected();
+        });
+      });
+      comboSelectedList.querySelectorAll("[data-cs-inc]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const i = parseInt(b.dataset.csInc, 10);
+          draftComboItems[i].qty = Math.round((draftComboItems[i].qty + 0.5) * 10) / 10;
+          renderComboSummaryAndSelected();
+        });
+      });
+      comboSelectedList.querySelectorAll("[data-cs-rm]").forEach((b) => {
+        b.addEventListener("click", () => {
+          draftComboItems.splice(parseInt(b.dataset.csRm, 10), 1);
+          renderComboSummaryAndSelected();
+        });
+      });
+    }
+
+    function renderComboPicker() {
+      if (!comboPickerList) return;
+      const q = (comboSearchInp?.value || "").trim().toLowerCase();
+      const hits = TAIWAN_FITNESS_FOODS.filter(
+        (f) => !q || f.name.toLowerCase().includes(q) || f.cat.toLowerCase().includes(q) || (f.tags || "").toLowerCase().includes(q)
+      ).slice(0, 30);
+
+      if (!hits.length) {
+        comboPickerList.innerHTML = `<div class="text-muted text-center py-3">找不到符合單品</div>`;
+        return;
+      }
+      comboPickerList.innerHTML = hits
+        .map((f, i) => `
+          <button type="button" data-cpick="${i}" class="w-full text-left flex items-center justify-between gap-2 bg-elevated hover:opacity-90 px-3 py-2 rounded-2xl">
+            <div class="min-w-0 flex-1">
+              <div class="font-semibold text-ink truncate">${escapeHtml(f.name)}</div>
+              <div class="text-[10px] text-muted tabular-nums">${escapeHtml(f.unit)} · ${f.kcal} kcal · P${f.prot}g</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-surface text-accent font-bold shrink-0">+ 加入</span>
+          </button>
+        `)
+        .join("");
+
+      comboPickerList.querySelectorAll("[data-cpick]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const f = hits[parseInt(btn.dataset.cpick, 10)];
+          if (!f) return;
+          const existing = draftComboItems.find((x) => x.name === f.name);
+          if (existing) {
+            existing.qty = Math.round((existing.qty + 1) * 10) / 10;
+          } else {
+            draftComboItems.push({
+              name: f.name,
+              unit: f.unit,
+              kcal: f.kcal,
+              prot: f.prot,
+              carbs: f.carbs || 0,
+              fat: f.fat || 0,
+              qty: 1
+            });
+          }
+          renderComboSummaryAndSelected();
+        });
+      });
+    }
+
+    function openFoodComboModal(combo = null) {
+      if (!comboModal) return;
+      editingComboId = combo ? combo.id : null;
+      if (comboTitle) comboTitle.textContent = combo ? "編輯食物組合" : "建立食物組合";
+      if (comboNameInp) comboNameInp.value = combo ? combo.name : "";
+      if (comboSearchInp) comboSearchInp.value = "";
+      draftComboItems = combo ? JSON.parse(JSON.stringify(combo.items || [])) : [];
+      comboDeleteBtn?.classList.toggle("hidden", !combo);
+      renderComboSummaryAndSelected();
+      renderComboPicker();
+      comboModal.classList.remove("hidden");
+      setTimeout(() => comboNameInp?.focus(), 60);
+    }
+
+    comboOpenBtn?.addEventListener("click", () => openFoodComboModal(null));
+    comboCloseBtn?.addEventListener("click", () => comboModal?.classList.add("hidden"));
+    comboModal?.addEventListener("click", (e) => {
+      const ae = document.activeElement;
+      const focused = ae && comboModal.contains(ae) && (ae.tagName === "INPUT" || ae.tagName === "SELECT" || ae.tagName === "TEXTAREA");
+      if (e.target === comboModal) {
+        if (focused) { ae.blur(); return; }
+        comboModal.classList.add("hidden");
+      } else if (focused && !e.target.closest("input, select, textarea, button, label")) {
+        ae.blur();
+      }
+    });
+    comboSearchInp?.addEventListener("input", renderComboPicker);
+
+    comboDeleteBtn?.addEventListener("click", () => {
+      if (!editingComboId) return;
+      state.foodCombos = (state.foodCombos || []).filter((c) => c.id !== editingComboId);
+      safeSaveStorage(STORAGE_KEYS.foodCombos, state.foodCombos);
+      comboModal?.classList.add("hidden");
+      renderFoodResults();
+      onDataChanged?.();
+    });
+
+    comboSaveBtn?.addEventListener("click", () => {
+      const name = (comboNameInp?.value || "").trim();
+      if (!name) {
+        showToast("請輸入組合名稱");
+        comboNameInp?.focus();
+        return;
+      }
+      if (!draftComboItems.length) {
+        showToast("請至少加入一個食物單品");
+        return;
+      }
+      if (!Array.isArray(state.foodCombos)) state.foodCombos = [];
+      if (editingComboId) {
+        const idx = state.foodCombos.findIndex((c) => c.id === editingComboId);
+        if (idx >= 0) {
+          state.foodCombos[idx] = { id: editingComboId, name, items: draftComboItems };
+        }
+      } else {
+        state.foodCombos.unshift({
+          id: "fcombo-" + Date.now() + "-" + Math.random().toString(36).slice(2, 5),
+          name,
+          items: draftComboItems
+        });
+      }
+      safeSaveStorage(STORAGE_KEYS.foodCombos, state.foodCombos);
+      comboModal?.classList.add("hidden");
+      renderFoodResults();
+      onDataChanged?.();
+    });
 
     refreshFoodSearchResults = () => {
       if (!modal.classList.contains("hidden")) renderFoodResults();

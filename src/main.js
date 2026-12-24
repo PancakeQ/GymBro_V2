@@ -1,7 +1,8 @@
 import "./styles/tokens.css";
 import "./styles/app.css";
 
-import { createInitialAppState } from "./core/storage.js";
+import { createInitialAppState, recoverFromVaultIfNeeded } from "./core/storage.js";
+import { requestPersistentStorage } from "./core/vault.js";
 import { getTodayISO } from "./core/metrics.js";
 import { applyTheme, onThemeChange } from "./ui/theme.js";
 import { initDelegatedRipple, initSheetDragDismiss } from "./ui/gestures.js";
@@ -49,6 +50,10 @@ function bootstrap() {
   function switchTab(tab) {
     if (tab !== "settings") lastNonSettingsTab = tab;
     activeMainTab = tab;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT")) {
+      ae.blur();
+    }
 
     Object.keys(sections).forEach((k) => {
       const sec = sections[k];
@@ -80,7 +85,7 @@ function bootstrap() {
     });
     setBottomNavIcons(tab);
 
-    if (tab === "body") bodyMod?.renderBodySection();
+    if (tab === "body") bodyMod?.setBodyPage(bodyMod.getActiveBodyPage());
     if (tab === "records") recordsMod?.setRecordPage(recordsMod.getActiveRecordPage());
     if (tab === "nutrition") nutritionMod?.updateNutritionCalc();
     if (tab === "settings") settingsMod?.renderSettingsPage();
@@ -204,6 +209,17 @@ function bootstrap() {
   window.addEventListener("pageshow", syncDatesToRealToday);
   setInterval(syncDatesToRealToday, 60000);
 
+  // Disable accidental pinch-zoom on mobile (e.g. post-workout summary)
+  document.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+  document.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (e.touches && e.touches.length > 1) e.preventDefault();
+    },
+    { passive: false }
+  );
+
   // Initial Renders
   setBottomNavIcons("today");
   workoutMod.renderTodayPage();
@@ -215,6 +231,21 @@ function bootstrap() {
   nutritionMod.renderNutritionLogs();
   settingsMod.renderSettingsPage();
   onboardingMod.maybeShow();
+
+  requestPersistentStorage();
+  recoverFromVaultIfNeeded(state).then((recovered) => {
+    if (!recovered) return;
+    applyTheme(state.prefs.theme || "midnight");
+    workoutMod.reloadFromState();
+    bodyMod.renderBodySection();
+    recordsMod.renderCharts();
+    recordsMod.renderHistory(document.getElementById("history-search")?.value || "");
+    nutritionMod.updateNutritionCalc();
+    nutritionMod.renderNutritionPresets();
+    nutritionMod.renderNutritionLogs();
+    settingsMod.renderSettingsPage();
+    document.getElementById("onboarding-modal")?.classList.add("hidden");
+  });
 
   const splashEl = document.getElementById("app-splash");
   if (splashEl) {

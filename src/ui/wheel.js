@@ -115,7 +115,8 @@ export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, 
   const itemsHtml = options
     .map((val, i) => {
       const isSel = i === bestIdx;
-      return `<div data-wheel-val="${val}" class="wheel-item pr-6 pl-1 transition-colors ${isSel ? "text-lg font-extrabold text-ink" : "text-sm text-muted opacity-65"}">${val}</div>`;
+      const numSize = String(val).length >= 5 ? "text-base" : "text-lg";
+      return `<div data-wheel-val="${val}" class="wheel-item pr-6 pl-1 whitespace-nowrap transition-colors ${isSel ? `${numSize} font-extrabold text-ink` : "text-sm text-muted opacity-65"}">${val}</div>`;
     })
     .join("");
 
@@ -127,7 +128,7 @@ export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, 
     <div class="wheel-slot">
       <div class="wheel-clip relative flex items-center justify-center border ${isLocked ? "border-done/35 opacity-60 pointer-events-none" : "border-border-strong"} rounded-xl px-0">
         <div class="wheel-band hidden pointer-events-none absolute inset-x-0 top-[40px] h-[40px] border-y"></div>
-        <div data-wheel-type="${type}" data-idx="${idx}" data-set-idx="${sIdx}" role="spinbutton" tabindex="${isLocked ? "-1" : "0"}" aria-label="${ariaLabel}" aria-valuemin="${minVal}" aria-valuemax="${maxVal}" aria-valuenow="${curNum}" class="wheel-drum w-full relative z-10">
+        <div data-wheel-type="${type}" data-idx="${idx}" data-set-idx="${sIdx}" role="slider" aria-orientation="vertical" tabindex="${isLocked ? "-1" : "0"}" aria-label="${ariaLabel}" aria-valuemin="${minVal}" aria-valuemax="${maxVal}" aria-valuenow="${curNum}" class="wheel-drum w-full relative z-10">
           <div class="wheel-track">
             <div class="h-[40px] shrink-0"></div>
             ${itemsHtml}
@@ -140,7 +141,16 @@ export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, 
   `;
 }
 
+const activeWheelFlushers = new Set();
+
+export function flushActiveWheels() {
+  activeWheelFlushers.forEach((fn) => {
+    try { fn(); } catch (_) {}
+  });
+}
+
 export function closeAllWheels(exceptClip = null) {
+  flushActiveWheels();
   document.querySelectorAll(".wheel-clip.wheel-open").forEach((c) => {
     if (c === exceptClip) return;
     c.classList.remove("wheel-open");
@@ -152,6 +162,7 @@ export function closeAllWheels(exceptClip = null) {
 let docWheelListenerBound = false;
 
 export function initWheelDrums({ getRow, onCommit }) {
+  activeWheelFlushers.clear();
   if (!docWheelListenerBound) {
     docWheelListenerBound = true;
     document.addEventListener("pointerdown", (e) => {
@@ -209,10 +220,11 @@ export function initWheelDrums({ getRow, onCommit }) {
     const highlightIndex = (selIndex) => {
       activeIdx = selIndex;
       items.forEach((el, i) => {
+        const numSize = String(el.dataset.wheelVal || "").length >= 5 ? "text-base" : "text-lg";
         el.className =
           i === selIndex
-            ? "wheel-item pr-6 pl-1 transition-colors text-lg font-extrabold text-ink"
-            : "wheel-item pr-6 pl-1 transition-colors text-sm text-muted opacity-65";
+            ? `wheel-item pr-6 pl-1 whitespace-nowrap transition-colors ${numSize} font-extrabold text-ink`
+            : "wheel-item pr-6 pl-1 whitespace-nowrap transition-colors text-sm text-muted opacity-65";
       });
     };
 
@@ -254,6 +266,20 @@ export function initWheelDrums({ getRow, onCommit }) {
       onCommit(idx, sIdx, type, newVal);
       scheduleCollapse(collapseDelay);
     };
+
+    activeWheelFlushers.add(() => {
+      if (isDragging || inertiaRaf !== null) {
+        isDragging = false;
+        activePointerId = null;
+        stopInertia();
+        const nearest = Math.max(0, Math.min(items.length - 1, Math.round(currentOffset / WHEEL_ITEM_H)));
+        highlightIndex(nearest);
+        setTrackOffset(nearest * WHEEL_ITEM_H, false);
+        const newVal = parseFloat(items[nearest].dataset.wheelVal);
+        drum.setAttribute("aria-valuenow", String(newVal));
+        onCommit(idx, sIdx, type, newVal);
+      }
+    });
 
     const launchInertia = (initialVelPxPerMs) => {
       stopInertia();

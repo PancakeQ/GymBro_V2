@@ -194,6 +194,8 @@ export function initRecordsModule(ctx) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
             labels: {
@@ -311,9 +313,11 @@ export function initRecordsModule(ctx) {
       borderWidth: 2,
       tension: 0.28,
       spanGaps: true,
-      pointRadius: sortedBuckets.length <= 12 ? 3.5 : 0,
-      pointHoverRadius: 5,
-      pointHitRadius: 12
+      pointRadius: sortedBuckets.length === 1 ? 4 : 0,
+      pointHoverRadius: 6,
+      pointHoverBorderColor: theme.ink,
+      pointHoverBorderWidth: 2,
+      pointHitRadius: 20
     }));
 
     const bucketTotals = sortedBuckets
@@ -382,6 +386,8 @@ export function initRecordsModule(ctx) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+        interaction: { mode: "index", intersect: false },
+        events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
             labels: {

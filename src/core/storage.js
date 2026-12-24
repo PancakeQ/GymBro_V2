@@ -1,13 +1,19 @@
 import { DEFAULT_ROUTINES, DEFAULT_ROUTINE_TEMPLATES } from "../data/routines.js";
 import { DEFAULT_NUTRITION_PRESETS } from "../data/foods.js";
 import { BASE_EXERCISE_LIBRARY } from "../data/exercises.js";
+import { loadVaultSnapshot, saveVaultSnapshot } from "./vault.js";
 
+// IMPORTANT: NEVER rename existing `gymbro_v2_app_*` keys across updates,
+// otherwise returning PWA users will lose access to their local records.
 export const STORAGE_KEYS = {
   workoutLogs: "gymbro_v2_app_workout_logs",
   bodyLogs: "gymbro_v2_app_body_logs",
   nutritionLogs: "gymbro_v2_app_nutrition_logs",
   nutritionPresets: "gymbro_v2_app_nutrition_presets",
+  foodCombos: "gymbro_v2_app_food_combos",
   customExercises: "gymbro_v2_app_custom_exercises",
+  exerciseOverrides: "gymbro_v2_app_exercise_overrides",
+  hiddenExercises: "gymbro_v2_app_hidden_exercises",
   routines: "gymbro_v2_app_routines",
   routineTemplates: "gymbro_v2_app_routine_templates",
   prefs: "gymbro_v2_app_prefs",
@@ -27,6 +33,7 @@ export const DEFAULT_PREFS = {
   defaultUnit: "kg",
   restSec: 90,
   restSound: "on",
+  restNotify: "on",
   holdMs: 400,
   profile: {
     gender: "male",
@@ -47,10 +54,33 @@ export function safeLoadStorage(key, fallback) {
   }
 }
 
+let vaultSyncTimer = null;
+function scheduleVaultSync() {
+  if (vaultSyncTimer) clearTimeout(vaultSyncTimer);
+  vaultSyncTimer = setTimeout(() => {
+    vaultSyncTimer = null;
+    const snap = {};
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      try {
+        const raw = localStorage.getItem(k);
+        if (raw !== null) snap[k] = raw;
+      } catch (_) {}
+    });
+    if (Object.keys(snap).length > 0) {
+      saveVaultSnapshot(snap);
+    }
+  }, 800);
+}
+
 export function safeSaveStorage(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
-  } catch (_) {}
+    if (key !== STORAGE_KEYS.todayDraft) {
+      scheduleVaultSync();
+    }
+  } catch (err) {
+    console.warn("[GymBro] localStorage write failed:", key, err);
+  }
 }
 
 export function sanitizeWeightRanges(raw) {
@@ -96,7 +126,10 @@ export function createInitialAppState() {
   const nutritionPresets = Array.isArray(savedPresets)
     ? savedPresets
     : JSON.parse(JSON.stringify(DEFAULT_NUTRITION_PRESETS));
+  const foodCombos = safeLoadStorage(STORAGE_KEYS.foodCombos, []);
   const customExercises = safeLoadStorage(STORAGE_KEYS.customExercises, []);
+  const exerciseOverrides = safeLoadStorage(STORAGE_KEYS.exerciseOverrides, {});
+  const hiddenExercises = safeLoadStorage(STORAGE_KEYS.hiddenExercises, []);
   const savedRoutines = safeLoadStorage(STORAGE_KEYS.routines, null);
   const routines = Array.isArray(savedRoutines) && savedRoutines.length
     ? savedRoutines
@@ -111,11 +144,52 @@ export function createInitialAppState() {
     bodyLogs: Array.isArray(bodyLogs) ? bodyLogs : [],
     nutritionLogs: Array.isArray(nutritionLogs) ? nutritionLogs : [],
     nutritionPresets,
+    foodCombos: Array.isArray(foodCombos) ? foodCombos : [],
     customExercises: Array.isArray(customExercises) ? customExercises : [],
+    exerciseOverrides: exerciseOverrides && typeof exerciseOverrides === "object" && !Array.isArray(exerciseOverrides) ? exerciseOverrides : {},
+    hiddenExercises: Array.isArray(hiddenExercises) ? hiddenExercises : [],
     routines,
     routineTemplates,
     prefs: loadPrefs()
   };
+}
+
+export function getMergedExercises(state) {
+  const hiddenSet = new Set(Array.isArray(state?.hiddenExercises) ? state.hiddenExercises : []);
+  const overrides = state?.exerciseOverrides || {};
+  const baseList = BASE_EXERCISE_LIBRARY
+    .filter((ex) => !hiddenSet.has(ex.id))
+    .map((ex) => (overrides[ex.id] ? { ...ex, ...overrides[ex.id], id: ex.id, isBase: true } : { ...ex, isBase: true }));
+  const customList = (Array.isArray(state?.customExercises) ? state.customExercises : []).map((ex) => ({
+    ...ex,
+    isBase: false
+  }));
+  return [...customList, ...baseList];
+}
+
+export async function recoverFromVaultIfNeeded(state) {
+  const hasLocalData =
+    (state.workoutLogs && state.workoutLogs.length > 0) ||
+    (state.bodyLogs && state.bodyLogs.length > 0) ||
+    (state.nutritionLogs && state.nutritionLogs.length > 0) ||
+    (state.customExercises && state.customExercises.length > 0) ||
+    safeLoadStorage(STORAGE_KEYS.onboarded, false);
+  if (hasLocalData) return false;
+
+  const snap = await loadVaultSnapshot();
+  if (!snap || !snap.data || typeof snap.data !== "object") return false;
+  const entries = Object.entries(snap.data);
+  if (!entries.length) return false;
+
+  entries.forEach(([k, raw]) => {
+    try {
+      if (typeof raw === "string") localStorage.setItem(k, raw);
+    } catch (_) {}
+  });
+
+  const fresh = createInitialAppState();
+  Object.assign(state, fresh);
+  return true;
 }
 
 export function recordLastBackupTimestamp() {
@@ -146,7 +220,10 @@ export function buildBackupPayload(state) {
       bodyLogs: state.bodyLogs,
       nutritionLogs: state.nutritionLogs,
       nutritionPresets: state.nutritionPresets,
+      foodCombos: state.foodCombos,
       customExercises: state.customExercises,
+      exerciseOverrides: state.exerciseOverrides,
+      hiddenExercises: state.hiddenExercises,
       routines: state.routines,
       routineTemplates: state.routineTemplates,
       preferences: state.prefs
@@ -178,7 +255,10 @@ export function parseAndValidateBackup(rawText) {
       bodyLogs: Array.isArray(d.bodyLogs) ? d.bodyLogs : [],
       nutritionLogs: Array.isArray(d.nutritionLogs) ? d.nutritionLogs : [],
       nutritionPresets: Array.isArray(d.nutritionPresets) ? d.nutritionPresets : null,
+      foodCombos: Array.isArray(d.foodCombos) ? d.foodCombos : null,
       customExercises: Array.isArray(d.customExercises) ? d.customExercises : [],
+      exerciseOverrides: d.exerciseOverrides && typeof d.exerciseOverrides === "object" ? d.exerciseOverrides : null,
+      hiddenExercises: Array.isArray(d.hiddenExercises) ? d.hiddenExercises : null,
       routines: Array.isArray(d.routines) ? d.routines : (Array.isArray(d.combosConfig) ? d.combosConfig : null),
       routineTemplates: Array.isArray(d.routineTemplates)
         ? d.routineTemplates
@@ -205,9 +285,21 @@ export function applyBackupDataToState(state, data) {
     state.nutritionPresets = data.nutritionPresets;
     safeSaveStorage(STORAGE_KEYS.nutritionPresets, state.nutritionPresets);
   }
+  if (Array.isArray(data.foodCombos)) {
+    state.foodCombos = data.foodCombos;
+    safeSaveStorage(STORAGE_KEYS.foodCombos, state.foodCombos);
+  }
   if (Array.isArray(data.customExercises)) {
     state.customExercises = data.customExercises;
     safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
+  }
+  if (data.exerciseOverrides && typeof data.exerciseOverrides === "object") {
+    state.exerciseOverrides = data.exerciseOverrides;
+    safeSaveStorage(STORAGE_KEYS.exerciseOverrides, state.exerciseOverrides);
+  }
+  if (Array.isArray(data.hiddenExercises)) {
+    state.hiddenExercises = data.hiddenExercises;
+    safeSaveStorage(STORAGE_KEYS.hiddenExercises, state.hiddenExercises);
   }
   if (Array.isArray(data.routines) && data.routines.length) {
     const knownMap = new Map();
