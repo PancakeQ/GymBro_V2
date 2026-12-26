@@ -141,16 +141,17 @@ export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, 
   `;
 }
 
-const activeWheelFlushers = new Set();
+const activeWheelFlushers = new Map();
 
-export function flushActiveWheels() {
-  activeWheelFlushers.forEach((fn) => {
+export function flushActiveWheels(exceptClip = null) {
+  activeWheelFlushers.forEach((fn, clipEl) => {
+    if (exceptClip && clipEl === exceptClip) return;
     try { fn(); } catch (_) {}
   });
 }
 
 export function closeAllWheels(exceptClip = null) {
-  flushActiveWheels();
+  flushActiveWheels(exceptClip);
   document.querySelectorAll(".wheel-clip.wheel-open").forEach((c) => {
     if (c === exceptClip) return;
     c.classList.remove("wheel-open");
@@ -267,7 +268,7 @@ export function initWheelDrums({ getRow, onCommit }) {
       scheduleCollapse(collapseDelay);
     };
 
-    activeWheelFlushers.add(() => {
+    activeWheelFlushers.set(clip, () => {
       if (isDragging || inertiaRaf !== null) {
         isDragging = false;
         activePointerId = null;
@@ -327,6 +328,7 @@ export function initWheelDrums({ getRow, onCommit }) {
 
     drum.addEventListener("pointerdown", (e) => {
       e.stopPropagation();
+      openWheel();
       wasBrakedFromInertia = stopInertia();
       isDragging = true;
       hasDragged = false;
@@ -334,7 +336,6 @@ export function initWheelDrums({ getRow, onCommit }) {
       startY = e.clientY;
       startOffset = currentOffset;
       moveSamples = [{ y: e.clientY, t: performance.now() }];
-      openWheel();
       try {
         drum.setPointerCapture(e.pointerId);
       } catch (_) {}

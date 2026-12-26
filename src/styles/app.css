@@ -242,6 +242,7 @@
   height: 42px;
   width: 100%;
   overflow: hidden;
+  touch-action: none;
   background-color: var(--gb-surface);
   border-color: var(--gb-border-strong);
   transition: height 110ms ease, top 110ms ease, box-shadow 110ms ease, border-color 110ms ease;
