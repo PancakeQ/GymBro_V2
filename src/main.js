@@ -95,33 +95,39 @@ function bootstrap() {
     if (scroller) scroller.scrollTop = 0;
   }
 
+  function notifyDataChanged() {
+    settingsMod?.updateBackupStats();
+    settingsMod?.triggerAutoCloudBackup();
+  }
+
   workoutMod = initWorkoutModule({
     state,
     onGotoToday: () => switchTab("today"),
     onWorkoutSaved: () => {
       recordsMod?.renderCharts();
       recordsMod?.renderHistory(document.getElementById("history-search")?.value || "");
+      settingsMod?.triggerAutoCloudBackup();
     },
-    onDataChanged: () => settingsMod?.updateBackupStats()
+    onDataChanged: notifyDataChanged
   });
 
   bodyMod = initBodyModule({
     state,
     onBodyWeightChanged: () => nutritionMod?.updateNutritionCalc(),
-    onDataChanged: () => settingsMod?.updateBackupStats()
+    onDataChanged: notifyDataChanged
   });
 
   recordsMod = initRecordsModule({
     state,
     getAllExercises: () => workoutMod.getAllExercises(),
     onLogsChanged: () => workoutMod.reloadFromState(),
-    onDataChanged: () => settingsMod?.updateBackupStats()
+    onDataChanged: notifyDataChanged
   });
 
   nutritionMod = initNutritionModule({
     state,
     onGotoBody: () => switchTab("body"),
-    onDataChanged: () => settingsMod?.updateBackupStats()
+    onDataChanged: notifyDataChanged
   });
 
   settingsMod = initSettingsModule({
@@ -222,7 +228,10 @@ function bootstrap() {
   document.addEventListener("resume", syncDatesToRealToday);
   window.addEventListener("focus", syncDatesToRealToday);
   window.addEventListener("pageshow", syncDatesToRealToday);
-  window.addEventListener("online", syncDatesToRealToday);
+  window.addEventListener("online", () => {
+    syncDatesToRealToday();
+    settingsMod?.triggerAutoCloudBackup();
+  });
   document.addEventListener(
     "pointerdown",
     () => {

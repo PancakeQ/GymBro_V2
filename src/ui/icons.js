@@ -28,6 +28,10 @@ import starRegular from "@phosphor-icons/core/assets/bold/star-bold.svg?raw";
 import starFill from "@phosphor-icons/core/assets/fill/star-fill.svg?raw";
 import downloadIcon from "@phosphor-icons/core/assets/bold/download-simple-bold.svg?raw";
 import uploadIcon from "@phosphor-icons/core/assets/bold/upload-simple-bold.svg?raw";
+import cloudBold from "@phosphor-icons/core/assets/bold/cloud-bold.svg?raw";
+import cloudUp from "@phosphor-icons/core/assets/bold/cloud-arrow-up-bold.svg?raw";
+import cloudDown from "@phosphor-icons/core/assets/bold/cloud-arrow-down-bold.svg?raw";
+import cloudCheck from "@phosphor-icons/core/assets/bold/cloud-check-bold.svg?raw";
 import warningFill from "@phosphor-icons/core/assets/fill/warning-circle-fill.svg?raw";
 import skipFill from "@phosphor-icons/core/assets/fill/skip-forward-fill.svg?raw";
 import closeBold from "@phosphor-icons/core/assets/bold/x-bold.svg?raw";
@@ -72,6 +76,10 @@ const ICONS = {
   "star-fill": starFill,
   download: downloadIcon,
   upload: uploadIcon,
+  cloud: cloudBold,
+  "cloud-up": cloudUp,
+  "cloud-down": cloudDown,
+  "cloud-check": cloudCheck,
   warning: warningFill,
   skip: skipFill,
   close: closeBold,

@@ -15,6 +15,16 @@ import {
   savePrefs
 } from "../core/storage.js";
 import { clearVaultSnapshot } from "../core/vault.js";
+import {
+  connectCloudDrive,
+  disconnectCloudDrive,
+  fetchCloudBackupRaw,
+  getCloudMeta,
+  isCloudConfigured,
+  scheduleAutoCloudBackup,
+  setCloudAutoSync,
+  uploadCloudBackup
+} from "../core/cloudDrive.js";
 import { escapeHtml } from "../core/metrics.js";
 import { THEMES, applyTheme } from "../ui/theme.js";
 import { showToast } from "../ui/toast.js";
@@ -353,6 +363,170 @@ export function initSettingsModule(ctx) {
     syncSettingsInputs();
     updateBackupStats();
     onFullReload?.();
+  });
+
+  // Google Drive Cloud Backup (Scheme A: appDataFolder)
+  function formatCloudSyncTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const pad2 = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}/${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function renderCloudBackupUI() {
+    const badgeEl = document.getElementById("cloud-status-badge");
+    const subEl = document.getElementById("cloud-last-sync");
+    const discWrap = document.getElementById("cloud-disconnected-actions");
+    const connWrap = document.getElementById("cloud-connected-actions");
+    const autoSel = document.getElementById("cloud-auto-sync-select");
+    if (!badgeEl || !subEl) return;
+
+    const configured = isCloudConfigured();
+    const meta = getCloudMeta();
+
+    if (!configured) {
+      badgeEl.textContent = "待設定";
+      badgeEl.className = "px-2.5 py-0.5 rounded-full bg-elevated text-muted text-[11px] font-semibold shrink-0";
+      subEl.textContent = "尚未設定 Google Client ID";
+      discWrap?.classList.remove("hidden");
+      connWrap?.classList.add("hidden");
+      return;
+    }
+
+    if (!meta.connected) {
+      badgeEl.textContent = "未連結";
+      badgeEl.className = "px-2.5 py-0.5 rounded-full bg-elevated text-muted text-[11px] font-semibold shrink-0";
+      subEl.textContent = "連結後可自動備份至個人 Google Drive 隱藏區";
+      discWrap?.classList.remove("hidden");
+      connWrap?.classList.add("hidden");
+      return;
+    }
+
+    discWrap?.classList.add("hidden");
+    connWrap?.classList.remove("hidden");
+    if (autoSel) autoSel.value = meta.autoSync ? "on" : "off";
+
+    const timeText = formatCloudSyncTime(meta.lastSyncAt);
+    if (meta.pendingSync) {
+      badgeEl.textContent = "待同步";
+      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-warn text-[11px] font-semibold shrink-0";
+      subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}有未同步變更，點立即備份`;
+    } else {
+      badgeEl.textContent = "已連結";
+      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-done text-[11px] font-semibold shrink-0";
+      subEl.textContent = timeText ? `上次雲端同步：${timeText}` : "已連結，尚未建立雲端備份";
+    }
+  }
+
+  function mapCloudErrorMsg(err) {
+    const code = err?.message || "";
+    if (code === "NO_CLIENT_ID") return "尚未設定 Google Client ID";
+    if (code === "OFFLINE") return "目前為離線狀態，請連線後再試";
+    if (code === "AUTH_CANCELLED" || code === "popup_closed") return "已取消 Google 登入";
+    if (code === "AUTH_EXPIRED") return "登入授權已過期，請再點一次重新授權";
+    return "雲端同步失敗，請稍後再試";
+  }
+
+  document.getElementById("cloud-connect-btn")?.addEventListener("click", async (e) => {
+    if (!isCloudConfigured()) {
+      showToast("尚未設定 Google Client ID");
+      return;
+    }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const { remoteFile } = await connectCloudDrive();
+      renderCloudBackupUI();
+      showToast(remoteFile ? "已連結 Google Drive（雲端已有備份檔）" : "已連結 Google Drive，可立即備份");
+    } catch (err) {
+      renderCloudBackupUI();
+      showToast(mapCloudErrorMsg(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("cloud-backup-now-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await uploadCloudBackup(state, { interactive: true });
+      updateBackupStats();
+      renderCloudBackupUI();
+      showToast("已完成雲端備份");
+    } catch (err) {
+      renderCloudBackupUI();
+      showToast(mapCloudErrorMsg(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("cloud-restore-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await fetchCloudBackupRaw({ interactive: true });
+      if (!res) {
+        showToast("雲端尚無備份檔");
+        return;
+      }
+      const parsed = parseAndValidateBackup(res.rawText);
+      pendingImportPayload = parsed.data;
+      const d = parsed.data;
+      const timeLabel = parsed.exportedAt ? parsed.exportedAt.slice(0, 10) : res.modifiedTime ? res.modifiedTime.slice(0, 10) : "未知日期";
+      if (importSummaryEl) {
+        importSummaryEl.innerHTML = `<strong>準備從雲端還原備份（${escapeHtml(timeLabel)} · v${escapeHtml(parsed.version)}）：</strong>訓練紀錄 <strong>${d.workoutLogs.length}</strong> 筆、體態紀錄 <strong>${d.bodyLogs.length}</strong> 筆、飲食紀錄 <strong>${d.nutritionLogs.length}</strong> 筆、自訂動作 <strong>${d.customExercises.length}</strong> 個。確認後將覆蓋目前資料。`;
+      }
+      importConfirmBox?.classList.remove("hidden");
+      renderCloudBackupUI();
+    } catch (err) {
+      showToast(err?.message === "INVALID_STRUCTURE" ? "雲端備份檔格式不符" : mapCloudErrorMsg(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("cloud-download-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await fetchCloudBackupRaw({ interactive: true });
+      if (!res) {
+        showToast("雲端尚無備份檔");
+        return;
+      }
+      const now = new Date();
+      const pad2 = (n) => String(n).padStart(2, "0");
+      const dateTag = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
+      const blob = new Blob([res.rawText], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `GymBro_Cloud_Backup_${dateTag}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      renderCloudBackupUI();
+      showToast("已下載雲端備份檔");
+    } catch (err) {
+      showToast(mapCloudErrorMsg(err));
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("cloud-disconnect-btn")?.addEventListener("click", () => {
+    disconnectCloudDrive();
+    renderCloudBackupUI();
+    showToast("已中斷 Google Drive 連結");
+  });
+
+  document.getElementById("cloud-auto-sync-select")?.addEventListener("change", (e) => {
+    setCloudAutoSync(e.target.value === "on");
+    renderCloudBackupUI();
   });
 
   // Wipe All Data (Full Slide-to-Unlock)
@@ -737,11 +911,20 @@ export function initSettingsModule(ctx) {
     syncSettingsInputs();
     renderSettingsPackButtons();
     updateBackupStats();
+    renderCloudBackupUI();
+  }
+
+  function triggerAutoCloudBackup() {
+    scheduleAutoCloudBackup(state, () => {
+      renderCloudBackupUI();
+      updateBackupStats();
+    });
   }
 
   return {
     renderSettingsPage,
     updateBackupStats,
-    syncSettingsInputs
+    syncSettingsInputs,
+    triggerAutoCloudBackup
   };
 }

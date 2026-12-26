@@ -701,6 +701,52 @@
         </div>
         <div id="backup-last-at" class="text-[11px] text-muted tabular-nums">上次備份：尚未備份</div>
 
+        <!-- Google Drive Cloud Backup (Scheme A: appDataFolder) -->
+        <div class="gb-tile p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <i data-icon="cloud" data-icon-class="w-4 h-4 text-accent"></i>
+              <span class="font-bold text-ink text-xs sm:text-sm truncate">Google Drive 雲端備份</span>
+            </div>
+            <span id="cloud-status-badge" class="px-2.5 py-0.5 rounded-full bg-elevated text-muted text-[11px] font-semibold shrink-0">未連結</span>
+          </div>
+          <div id="cloud-last-sync" class="text-[11px] text-muted tabular-nums">連結後可自動備份至個人 Google Drive 隱藏區</div>
+
+          <div id="cloud-disconnected-actions" class="flex flex-wrap gap-2">
+            <button id="cloud-connect-btn" type="button" class="ripple-host gb-cta-primary min-h-[42px] px-4 py-2 rounded-full font-bold flex items-center gap-1.5">
+              <i data-icon="cloud" data-icon-class="w-4 h-4"></i>
+              <span>連結 Google 帳號</span>
+            </button>
+          </div>
+
+          <div id="cloud-connected-actions" class="hidden space-y-2.5">
+            <div class="flex flex-wrap gap-2">
+              <button id="cloud-backup-now-btn" type="button" class="ripple-host gb-cta-primary min-h-[40px] px-3.5 py-1.5 rounded-full font-bold flex items-center gap-1.5">
+                <i data-icon="cloud-up" data-icon-class="w-4 h-4"></i>
+                <span>立即備份</span>
+              </button>
+              <button id="cloud-restore-btn" type="button" class="ripple-host gb-pill-done min-h-[40px] px-3.5 py-1.5 rounded-full font-semibold flex items-center gap-1.5">
+                <i data-icon="cloud-down" data-icon-class="w-4 h-4"></i>
+                <span>從雲端還原</span>
+              </button>
+              <button id="cloud-download-btn" type="button" class="ripple-host bg-elevated text-ink min-h-[40px] px-3.5 py-1.5 rounded-full font-semibold flex items-center gap-1.5">
+                <i data-icon="download" data-icon-class="w-4 h-4"></i>
+                <span>下載雲端檔</span>
+              </button>
+              <button id="cloud-disconnect-btn" type="button" class="ripple-host bg-elevated text-muted min-h-[40px] px-3.5 py-1.5 rounded-full font-medium">
+                中斷連結
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1 border-t border-border-subtle">
+              <label for="cloud-auto-sync-select" class="text-[11px] font-medium text-muted">記錄後自動備份</label>
+              <select id="cloud-auto-sync-select" class="bg-elevated rounded-full border-0 px-3 py-1 text-xs font-semibold text-ink">
+                <option value="on">開啟</option>
+                <option value="off">關閉</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-wrap gap-2.5">
           <button id="backup-export-btn" type="button" class="ripple-host gb-cta-primary min-h-[44px] px-4 py-2 rounded-full font-bold flex items-center gap-1.5">
             <i data-icon="download" data-icon-class="w-4 h-4"></i>
