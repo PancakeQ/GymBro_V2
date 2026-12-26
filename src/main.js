@@ -48,6 +48,7 @@ function bootstrap() {
   let settingsMod;
 
   function switchTab(tab) {
+    syncDatesToRealToday();
     if (tab !== "settings") lastNonSettingsTab = tab;
     activeMainTab = tab;
     const ae = document.activeElement;
@@ -174,15 +175,25 @@ function bootstrap() {
   });
 
   let lastKnownTodayISO = todayISO;
-  const manualDatePicked = { body: false, log: false };
-  bdEl?.addEventListener("change", () => {
-    manualDatePicked.body = bdEl.value !== getTodayISO();
-  });
-  ldEl?.addEventListener("change", () => {
-    manualDatePicked.log = ldEl.value !== getTodayISO();
-  });
+  let lastDateCheckMs = Date.now();
+  let midnightTimerId = null;
+
+  function scheduleMidnightSync() {
+    if (midnightTimerId) {
+      clearTimeout(midnightTimerId);
+      midnightTimerId = null;
+    }
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+    const msUntilNextMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    midnightTimerId = setTimeout(() => {
+      syncDatesToRealToday();
+      scheduleMidnightSync();
+    }, msUntilNextMidnight);
+  }
 
   function syncDatesToRealToday() {
+    lastDateCheckMs = Date.now();
     const realToday = getTodayISO();
     if (realToday === lastKnownTodayISO) return;
     const prevToday = lastKnownTodayISO;
@@ -190,23 +201,35 @@ function bootstrap() {
 
     workoutMod?.syncDateIfNeeded(prevToday, realToday);
 
-    if (bdEl && (!manualDatePicked.body || bdEl.value === prevToday || !bdEl.value)) {
+    if (bdEl) {
       bdEl.value = realToday;
-      manualDatePicked.body = false;
       bodyMod?.renderBodySection();
     }
-    if (ldEl && (!manualDatePicked.log || ldEl.value === prevToday || !ldEl.value)) {
+    if (ldEl) {
       ldEl.value = realToday;
-      manualDatePicked.log = false;
       nutritionMod?.renderNutritionLogs();
     }
+    if (activeMainTab === "records") {
+      recordsMod?.renderCharts();
+    }
+    scheduleMidnightSync();
   }
 
+  scheduleMidnightSync();
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) syncDatesToRealToday();
   });
+  document.addEventListener("resume", syncDatesToRealToday);
   window.addEventListener("focus", syncDatesToRealToday);
   window.addEventListener("pageshow", syncDatesToRealToday);
+  window.addEventListener("online", syncDatesToRealToday);
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      if (Date.now() - lastDateCheckMs >= 15000) syncDatesToRealToday();
+    },
+    { passive: true, capture: true }
+  );
   setInterval(syncDatesToRealToday, 60000);
 
   // Disable accidental pinch-zoom on mobile (e.g. post-workout summary)

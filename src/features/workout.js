@@ -553,7 +553,7 @@ export function initWorkoutModule(ctx) {
       listEl.innerHTML = todayPlanItems
         .map((item, idx) => {
           const rows = ensureSetRows(item);
-          const isEditing = !!item.editing;
+          const isEditing = false;
           const isExpanded = expandedTodayIdx === idx;
           const eqState = parseEquipmentState(item.equip, item.customEquip);
           const eqLabel = formatEquipmentLabel(item.equip, item.customEquip);
@@ -1083,28 +1083,20 @@ export function initWorkoutModule(ctx) {
         baseSwipeX = card.dataset.swipeOpen === "true" ? SWIPE_REVEAL_PX : 0;
         currentSwipeX = baseSwipeX;
 
-        if (baseSwipeX === 0) {
+        if (baseSwipeX === 0 && card.dataset.collapsed === "true") {
           clearHold();
           holdTimer = setTimeout(() => {
             if (!isDragging && !isSwiping && !didMove) {
               longPressTriggered = true;
-              const wasCollapsed = card.dataset.collapsed === "true";
-              if (wasCollapsed) {
-                isDragging = true;
-                startY = lastPointerY;
-                lastY = lastPointerY;
-                closeOtherSwipes(null);
-                triggerHaptic(18);
-                card.classList.add("ring-2", "ring-accent", "shadow-float", "opacity-95", "scale-[1.02]", "z-20", "relative");
-                card.style.touchAction = "none";
-                if (activePointerId !== null) {
-                  try { card.setPointerCapture(activePointerId); } catch (_) {}
-                }
-              } else {
-                if (expandedTodayIdx !== idx) justExpandedIdx = idx;
-                expandedTodayIdx = idx;
-                todayPlanItems.forEach((it, i) => { it.editing = i === idx; });
-                renderTodayPage();
+              isDragging = true;
+              startY = lastPointerY;
+              lastY = lastPointerY;
+              closeOtherSwipes(null);
+              triggerHaptic(18);
+              card.classList.add("ring-2", "ring-accent", "shadow-float", "opacity-95", "scale-[1.02]", "z-20", "relative");
+              card.style.touchAction = "none";
+              if (activePointerId !== null) {
+                try { card.setPointerCapture(activePointerId); } catch (_) {}
               }
             }
           }, holdMs);
@@ -2492,7 +2484,8 @@ export function initWorkoutModule(ctx) {
   function syncDateIfNeeded(prevTodayISO, nextTodayISO) {
     const dateEl = document.getElementById("today-date");
     if (!dateEl) return;
-    if (!manualDateOverride || dateEl.value === prevTodayISO || !dateEl.value) {
+    const isIdle = workoutSession.status === "idle" && !hasDoneSetsInItems(todayPlanItems);
+    if (isIdle || !manualDateOverride || dateEl.value === prevTodayISO || !dateEl.value) {
       dateEl.value = nextTodayISO;
       manualDateOverride = false;
       renderTodayPage();
@@ -2524,6 +2517,9 @@ export function initWorkoutModule(ctx) {
     }
 
     todayPlanItems = dayExists ? draft.items : buildTodayItemsFromRoutine(todayDay);
+    todayPlanItems.forEach((it) => {
+      if (it && it.editing) it.editing = false;
+    });
     draftItemsByDay =
       draft.draftItemsByDay && typeof draft.draftItemsByDay === "object"
         ? draft.draftItemsByDay
