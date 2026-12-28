@@ -438,8 +438,10 @@ export function initSettingsModule(ctx) {
     if (code === "OFFLINE") return "目前為離線狀態，請連線後再試";
     if (code === "AUTH_CANCELLED" || code === "popup_closed") return "已取消 Google 登入";
     if (code === "AUTH_EXPIRED" || code === "AUTH_REQUIRED") return "登入授權已過期，請再點一次重新授權";
-    if (code === "WORKER_EXCHANGE_FAILED" || code === "WORKER_REFRESH_FAILED") {
-      return "雲端授權服務回應異常，請確認 Worker 設定";
+    if (code.startsWith("WORKER_EXCHANGE_FAILED") || code.startsWith("WORKER_REFRESH_FAILED")) {
+      const colonIdx = code.indexOf(":");
+      const detail = colonIdx >= 0 ? code.slice(colonIdx + 1) : "";
+      return detail ? `雲端授權服務回應異常（${detail}）` : "雲端授權服務回應異常，請確認 Worker 設定";
     }
     return "雲端同步失敗，請稍後再試";
   }

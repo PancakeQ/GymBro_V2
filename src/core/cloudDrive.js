@@ -196,6 +196,7 @@ async function requestAuthCodeViaGis() {
       scope: DRIVE_SCOPE,
       ux_mode: "popup",
       select_account: true,
+      include_granted_scopes: false,
       callback: (resp) => {
         if (settled) return;
         settled = true;
@@ -255,7 +256,8 @@ async function exchangeCodeWithWorker(code) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.access_token) {
-    throw new Error("WORKER_EXCHANGE_FAILED");
+    const detail = `${res.status}:${data?.error || "NO_TOKEN"}`;
+    throw new Error(`WORKER_EXCHANGE_FAILED:${detail}`);
   }
   saveSessionToken(data.access_token, data.expires_in);
   if (data.encrypted_rt) saveEncryptedRt(data.encrypted_rt);
@@ -279,7 +281,8 @@ async function refreshWithWorker() {
     throw new Error("AUTH_EXPIRED");
   }
   if (!res.ok || !data?.access_token) {
-    throw new Error("WORKER_REFRESH_FAILED");
+    const detail = `${res.status}:${data?.error || "NO_TOKEN"}`;
+    throw new Error(`WORKER_REFRESH_FAILED:${detail}`);
   }
   saveSessionToken(data.access_token, data.expires_in);
   if (data.encrypted_rt) saveEncryptedRt(data.encrypted_rt);
