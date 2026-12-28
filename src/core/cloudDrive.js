@@ -1,6 +1,8 @@
 import { buildBackupPayload, recordLastBackupTimestamp } from "./storage.js";
 
 const CLOUD_META_KEY = "gymbro_v2_app_cloud_meta";
+const CLOUD_SESSION_KEY = "gymbro_v2_app_cloud_session";
+const CLOUD_RT_KEY = "gymbro_v2_app_cloud_rt";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
 const BACKUP_FILENAME = "gymbro_v2_cloud_backup.json";
 const GIS_SCRIPT_SRC = "https://accounts.google.com/gsi/client";
@@ -19,12 +21,81 @@ let tokenExpiresAtMs = 0;
 let gisLoadPromise = null;
 let autoSyncTimer = null;
 
+function restoreSessionToken() {
+  try {
+    const raw = localStorage.getItem(CLOUD_SESSION_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed?.accessToken && Number(parsed?.expiresAtMs) > Date.now() + 60_000) {
+      accessToken = parsed.accessToken;
+      tokenExpiresAtMs = Number(parsed.expiresAtMs);
+    } else {
+      localStorage.removeItem(CLOUD_SESSION_KEY);
+    }
+  } catch (_) {}
+}
+
+function saveSessionToken(token, expiresInSec = 3500) {
+  accessToken = token;
+  tokenExpiresAtMs = Date.now() + (Number(expiresInSec) || 3500) * 1000;
+  try {
+    localStorage.setItem(
+      CLOUD_SESSION_KEY,
+      JSON.stringify({ accessToken, expiresAtMs: tokenExpiresAtMs })
+    );
+  } catch (_) {}
+}
+
+function clearToken() {
+  accessToken = "";
+  tokenExpiresAtMs = 0;
+  try {
+    localStorage.removeItem(CLOUD_SESSION_KEY);
+  } catch (_) {}
+}
+
+function loadEncryptedRt() {
+  try {
+    return (localStorage.getItem(CLOUD_RT_KEY) || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+function saveEncryptedRt(rt) {
+  const val = typeof rt === "string" ? rt.trim() : "";
+  if (!val) return;
+  try {
+    localStorage.setItem(CLOUD_RT_KEY, val);
+  } catch (_) {}
+}
+
+function clearEncryptedRt() {
+  try {
+    localStorage.removeItem(CLOUD_RT_KEY);
+  } catch (_) {}
+}
+
+restoreSessionToken();
+
 function getGoogleClientId() {
   return (import.meta.env.VITE_GOOGLE_CLIENT_ID || "").trim();
 }
 
+function getCloudAuthUrl() {
+  return (import.meta.env.VITE_CLOUD_AUTH_URL || "").trim().replace(/\/+$/, "");
+}
+
 export function isCloudConfigured() {
   return Boolean(getGoogleClientId());
+}
+
+export function isPermanentAuthEnabled() {
+  return Boolean(getGoogleClientId() && getCloudAuthUrl());
+}
+
+export function hasPermanentRefreshToken() {
+  return Boolean(loadEncryptedRt());
 }
 
 export function getCloudMeta() {
@@ -114,6 +185,107 @@ function loadGisScript() {
   return gisLoadPromise;
 }
 
+async function requestAuthCodeViaGis() {
+  const clientId = getGoogleClientId();
+  await loadGisScript();
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const codeClient = window.google.accounts.oauth2.initCodeClient({
+      client_id: clientId,
+      scope: DRIVE_SCOPE,
+      ux_mode: "popup",
+      select_account: true,
+      callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        if (resp?.error || !resp?.code) {
+          reject(new Error(resp?.error || "AUTH_FAILED"));
+          return;
+        }
+        resolve(resp.code);
+      },
+      error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(err?.type || err?.message || "AUTH_CANCELLED"));
+      }
+    });
+    codeClient.requestCode();
+  });
+}
+
+async function requestTokenViaGisPopup(promptMode = "select_account") {
+  const clientId = getGoogleClientId();
+  await loadGisScript();
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const tokenClient = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        if (resp?.error || !resp?.access_token) {
+          reject(new Error(resp?.error || "AUTH_FAILED"));
+          return;
+        }
+        saveSessionToken(resp.access_token, resp.expires_in);
+        resolve(accessToken);
+      },
+      error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(err?.type || err?.message || "AUTH_CANCELLED"));
+      }
+    });
+    tokenClient.requestAccessToken({ prompt: promptMode });
+  });
+}
+
+async function exchangeCodeWithWorker(code) {
+  const authUrl = getCloudAuthUrl();
+  if (!authUrl) throw new Error("WORKER_EXCHANGE_FAILED");
+
+  const res = await fetch(`${authUrl}/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.access_token) {
+    throw new Error("WORKER_EXCHANGE_FAILED");
+  }
+  saveSessionToken(data.access_token, data.expires_in);
+  if (data.encrypted_rt) saveEncryptedRt(data.encrypted_rt);
+  return accessToken;
+}
+
+async function refreshWithWorker() {
+  const authUrl = getCloudAuthUrl();
+  const encryptedRt = loadEncryptedRt();
+  if (!authUrl || !encryptedRt) throw new Error("AUTH_REQUIRED");
+
+  const res = await fetch(`${authUrl}/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ encrypted_rt: encryptedRt })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    clearEncryptedRt();
+    clearToken();
+    throw new Error("AUTH_EXPIRED");
+  }
+  if (!res.ok || !data?.access_token) {
+    throw new Error("WORKER_REFRESH_FAILED");
+  }
+  saveSessionToken(data.access_token, data.expires_in);
+  if (data.encrypted_rt) saveEncryptedRt(data.encrypted_rt);
+  return accessToken;
+}
+
 async function requestAccessToken({ interactive = false, promptMode = "" } = {}) {
   if (hasValidSessionToken()) return accessToken;
 
@@ -121,51 +293,29 @@ async function requestAccessToken({ interactive = false, promptMode = "" } = {})
   if (!clientId) throw new Error("NO_CLIENT_ID");
   if (typeof navigator !== "undefined" && !navigator.onLine) throw new Error("OFFLINE");
 
-  await loadGisScript();
-
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let timeoutId = null;
-
-    if (!interactive) {
-      timeoutId = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error("SILENT_AUTH_TIMEOUT"));
-      }, 6000);
-    }
-
-    const tokenClient = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: DRIVE_SCOPE,
-      callback: (resp) => {
-        if (settled) return;
-        settled = true;
-        if (timeoutId) clearTimeout(timeoutId);
-        if (resp?.error || !resp?.access_token) {
-          reject(new Error(resp?.error || "AUTH_FAILED"));
-          return;
-        }
-        accessToken = resp.access_token;
-        const expiresIn = Number(resp.expires_in) || 3500;
-        tokenExpiresAtMs = Date.now() + expiresIn * 1000;
-        resolve(accessToken);
-      },
-      error_callback: (err) => {
-        if (settled) return;
-        settled = true;
-        if (timeoutId) clearTimeout(timeoutId);
-        reject(new Error(err?.type || err?.message || "AUTH_CANCELLED"));
+  if (isPermanentAuthEnabled() && loadEncryptedRt()) {
+    try {
+      return await refreshWithWorker();
+    } catch (err) {
+      if (err?.message === "AUTH_EXPIRED") {
+        if (!interactive) throw err;
+      } else {
+        throw err;
       }
-    });
+    }
+  }
 
-    tokenClient.requestAccessToken({ prompt: promptMode });
-  });
-}
+  // Background auto-sync MUST NEVER trigger an interactive login popup
+  if (!interactive) {
+    throw new Error("AUTH_REQUIRED");
+  }
 
-function clearToken() {
-  accessToken = "";
-  tokenExpiresAtMs = 0;
+  if (isPermanentAuthEnabled()) {
+    const code = await requestAuthCodeViaGis();
+    return exchangeCodeWithWorker(code);
+  }
+
+  return requestTokenViaGisPopup(promptMode || "select_account");
 }
 
 async function driveFetch(url, options = {}) {
@@ -258,16 +408,30 @@ export async function connectCloudDrive() {
     lastSyncAt: remoteFile?.modifiedTime || getCloudMeta().lastSyncAt,
     lastError: ""
   });
-  return { meta, remoteFile };
+  return { meta, remoteFile, permanent: hasPermanentRefreshToken() };
 }
 
 export function disconnectCloudDrive() {
+  const authUrl = getCloudAuthUrl();
+  const encryptedRt = loadEncryptedRt();
+  if (authUrl && encryptedRt) {
+    try {
+      fetch(`${authUrl}/revoke`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ encrypted_rt: encryptedRt })
+      }).catch(() => {});
+    } catch (_) {}
+  }
+
   if (accessToken && window.google?.accounts?.oauth2?.revoke) {
     try {
       window.google.accounts.oauth2.revoke(accessToken, () => {});
     } catch (_) {}
   }
+
   clearToken();
+  clearEncryptedRt();
   if (autoSyncTimer) {
     clearTimeout(autoSyncTimer);
     autoSyncTimer = null;
@@ -285,6 +449,9 @@ export async function uploadCloudBackup(state, { interactive = false } = {}) {
   const jsonText = JSON.stringify(payload, null, 2);
 
   try {
+    if (interactive && isPermanentAuthEnabled() && !hasPermanentRefreshToken()) {
+      clearToken();
+    }
     const token = await requestAccessToken({ interactive, promptMode: "" });
     let fileId = getCloudMeta().fileId;
     if (!fileId) {

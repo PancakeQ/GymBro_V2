@@ -20,7 +20,9 @@ import {
   disconnectCloudDrive,
   fetchCloudBackupRaw,
   getCloudMeta,
+  hasPermanentRefreshToken,
   isCloudConfigured,
+  isPermanentAuthEnabled,
   scheduleAutoCloudBackup,
   setCloudAutoSync,
   uploadCloudBackup
@@ -408,12 +410,23 @@ export function initSettingsModule(ctx) {
     if (autoSel) autoSel.value = meta.autoSync ? "on" : "off";
 
     const timeText = formatCloudSyncTime(meta.lastSyncAt);
+    const permanentActive = isPermanentAuthEnabled() && hasPermanentRefreshToken();
+    const needsPermanentUpgrade = isPermanentAuthEnabled() && !hasPermanentRefreshToken();
+
     if (meta.pendingSync) {
       badgeEl.textContent = "待同步";
       badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-warn text-[11px] font-semibold shrink-0";
-      subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}有未同步變更，點立即備份`;
+      if (meta.lastError === "AUTH_REQUIRED" || meta.lastError === "AUTH_EXPIRED") {
+        subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}授權已過期，點立即備份重新連結`;
+      } else {
+        subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}有未同步變更，點立即備份`;
+      }
+    } else if (needsPermanentUpgrade) {
+      badgeEl.textContent = "待升級";
+      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-warn text-[11px] font-semibold shrink-0";
+      subEl.textContent = "點「立即備份」重新授權一次即可啟用永久靜默備份";
     } else {
-      badgeEl.textContent = "已連結";
+      badgeEl.textContent = permanentActive ? "已連結（永久）" : "已連結";
       badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-done text-[11px] font-semibold shrink-0";
       subEl.textContent = timeText ? `上次雲端同步：${timeText}` : "已連結，尚未建立雲端備份";
     }
@@ -424,7 +437,10 @@ export function initSettingsModule(ctx) {
     if (code === "NO_CLIENT_ID") return "尚未設定 Google Client ID";
     if (code === "OFFLINE") return "目前為離線狀態，請連線後再試";
     if (code === "AUTH_CANCELLED" || code === "popup_closed") return "已取消 Google 登入";
-    if (code === "AUTH_EXPIRED") return "登入授權已過期，請再點一次重新授權";
+    if (code === "AUTH_EXPIRED" || code === "AUTH_REQUIRED") return "登入授權已過期，請再點一次重新授權";
+    if (code === "WORKER_EXCHANGE_FAILED" || code === "WORKER_REFRESH_FAILED") {
+      return "雲端授權服務回應異常，請確認 Worker 設定";
+    }
     return "雲端同步失敗，請稍後再試";
   }
 
@@ -436,9 +452,13 @@ export function initSettingsModule(ctx) {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const { remoteFile } = await connectCloudDrive();
+      const { remoteFile, permanent } = await connectCloudDrive();
       renderCloudBackupUI();
-      showToast(remoteFile ? "已連結 Google Drive（雲端已有備份檔）" : "已連結 Google Drive，可立即備份");
+      if (permanent) {
+        showToast(remoteFile ? "已連結 Google Drive（永久自動備份已啟用，雲端已有備份檔）" : "已連結 Google Drive（永久自動備份已啟用）");
+      } else {
+        showToast(remoteFile ? "已連結 Google Drive（雲端已有備份檔）" : "已連結 Google Drive，可立即備份");
+      }
     } catch (err) {
       renderCloudBackupUI();
       showToast(mapCloudErrorMsg(err));
