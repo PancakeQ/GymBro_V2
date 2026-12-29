@@ -800,7 +800,7 @@ export function initNutritionModule(ctx) {
             ? `${escapeHtml(f.summary || "自訂組合")} · <span class="text-accent font-semibold">${f.kcal} kcal</span> · <span class="text-done font-semibold">P${f.prot}g</span> · C${f.carbs}g · F${f.fat}g`
             : `${escapeHtml(f.unit)} · <span class="text-accent font-semibold">${f.kcal} kcal</span> · <span class="text-done font-semibold">P${f.prot}g</span> · C${f.carbs}g · F${f.fat}g`;
           return `
-            <div data-fitem="${idx}" class="food-row-item flex items-center justify-between gap-2 gb-tile hover:opacity-90 px-3.5 py-2.5 text-xs cursor-pointer">
+            <div data-fitem="${idx}" role="button" tabindex="0" class="food-row-item flex items-center justify-between gap-2 gb-tile hover:opacity-90 px-3.5 py-2.5 text-xs cursor-pointer">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
                   <span class="font-bold text-ink truncate">${escapeHtml(f.name)}</span>
@@ -825,9 +825,15 @@ export function initNutritionModule(ctx) {
         .join("");
 
       listEl.querySelectorAll(".food-row-item").forEach((row) => {
-        row.addEventListener("click", () => {
+        const triggerOpen = () => {
           const f = filtered[parseInt(row.dataset.fitem, 10)];
           if (f && typeof openFoodPortionModal === "function") openFoodPortionModal(f);
+        };
+        row.addEventListener("click", triggerOpen);
+        row.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          triggerOpen();
         });
       });
 
@@ -935,10 +941,10 @@ export function initNutritionModule(ctx) {
               <div class="text-[10px] text-muted tabular-nums">${Math.round(it.kcal * it.qty)} kcal · P${Math.round(it.prot * it.qty * 10) / 10}g</div>
             </div>
             <div class="flex items-center gap-1 shrink-0 tabular-nums">
-              <button type="button" data-cs-dec="${i}" class="w-7 h-7 rounded-full bg-surface text-ink font-bold">−</button>
+              <button type="button" data-cs-dec="${i}" class="w-9 h-9 rounded-full bg-surface text-ink font-bold">−</button>
               <span class="min-w-[34px] text-center font-bold text-accent">${it.qty}×</span>
-              <button type="button" data-cs-inc="${i}" class="w-7 h-7 rounded-full bg-surface text-ink font-bold">+</button>
-              <button type="button" data-cs-rm="${i}" class="w-7 h-7 rounded-full bg-surface text-muted hover:text-danger ml-0.5">×</button>
+              <button type="button" data-cs-inc="${i}" class="w-9 h-9 rounded-full bg-surface text-ink font-bold">+</button>
+              <button type="button" data-cs-rm="${i}" class="w-9 h-9 rounded-full bg-surface text-muted hover:text-danger ml-0.5">×</button>
             </div>
           </div>
         `)
@@ -1044,11 +1050,21 @@ export function initNutritionModule(ctx) {
 
     comboDeleteBtn?.addEventListener("click", () => {
       if (!editingComboId) return;
-      state.foodCombos = (state.foodCombos || []).filter((c) => c.id !== editingComboId);
-      safeSaveStorage(STORAGE_KEYS.foodCombos, state.foodCombos);
-      comboModal?.classList.add("hidden");
-      renderFoodResults();
-      onDataChanged?.();
+      const targetId = editingComboId;
+      const targetCombo = (state.foodCombos || []).find((c) => c.id === targetId);
+      const targetName = targetCombo?.name || "此食物組合";
+      openConfirmDeleteModal(
+        "刪除食物組合？",
+        `確定要刪除「${targetName}」嗎？`,
+        () => {
+          state.foodCombos = (state.foodCombos || []).filter((c) => c.id !== targetId);
+          safeSaveStorage(STORAGE_KEYS.foodCombos, state.foodCombos);
+          comboModal?.classList.add("hidden");
+          renderFoodResults();
+          onDataChanged?.();
+          showToast(`已刪除「${targetName}」`);
+        }
+      );
     });
 
     comboSaveBtn?.addEventListener("click", () => {

@@ -3,6 +3,7 @@ import { STORAGE_KEYS, applyBackupDataToState, parseAndValidateBackup, safeLoadS
 import { escapeHtml } from "../core/metrics.js";
 import { applyTheme } from "../ui/theme.js";
 import { showToast } from "../ui/toast.js";
+import { registerModalClose } from "../ui/modal.js";
 
 export function initOnboardingModule(ctx) {
   const { state, onComplete } = ctx;
@@ -74,6 +75,11 @@ export function initOnboardingModule(ctx) {
   });
 
   document.getElementById("ob-skip-btn")?.addEventListener("click", () => {
+    closeOnboarding();
+    onComplete?.();
+  });
+
+  registerModalClose("onboarding-modal", () => {
     closeOnboarding();
     onComplete?.();
   });

@@ -281,12 +281,16 @@ function bootstrap() {
 
   const splashEl = document.getElementById("app-splash");
   if (splashEl) {
+    const reduceMotion =
+      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const dwellMs = reduceMotion ? 120 : 1200;
+    const fadeMs = reduceMotion ? 50 : 420;
     setTimeout(() => {
       splashEl.classList.add("splash-fade-out");
       setTimeout(() => {
         splashEl.remove();
-      }, 440);
-    }, 2000);
+      }, fadeMs);
+    }, dwellMs);
   }
 }
 

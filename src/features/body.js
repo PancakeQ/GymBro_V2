@@ -302,7 +302,7 @@ export function initBodyModule(ctx) {
           const isEdit = editingBodyIdx === realIdx && bodyDraft;
           if (!isEdit) {
             return `
-              <div data-body-idx="${realIdx}" class="body-log-card longpress-card flex flex-wrap items-center justify-between gap-2 gb-tile px-3.5 py-2.5 cursor-pointer">
+              <div data-body-idx="${realIdx}" tabindex="0" class="body-log-card longpress-card flex flex-wrap items-center justify-between gap-2 gb-tile px-3.5 py-2.5 cursor-pointer">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
                   <span class="font-bold text-ink">${escapeHtml(item.date)}</span>
                   <span class="text-done font-bold">${escapeHtml(item.weight)} kg</span>
@@ -367,6 +367,15 @@ export function initBodyModule(ctx) {
           },
           () => state.prefs.holdMs
         );
+        card.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          if (e.target !== card) return;
+          e.preventDefault();
+          const idx = parseInt(card.dataset.bodyIdx, 10);
+          editingBodyIdx = idx;
+          bodyDraft = JSON.parse(JSON.stringify(state.bodyLogs[idx]));
+          renderBodySection();
+        });
       });
 
       tableEl.querySelectorAll(".body-draft-inp").forEach((inp) => {

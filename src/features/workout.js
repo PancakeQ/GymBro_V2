@@ -21,6 +21,7 @@ import {
   toKg
 } from "../core/metrics.js";
 import { showToast } from "../ui/toast.js";
+import { openConfirmDeleteModal, registerModalClose } from "../ui/modal.js";
 import { bindLongPress } from "../ui/gestures.js";
 import { getPartIconName, iconHtml } from "../ui/icons.js";
 import { animateNumber, triggerHaptic } from "../ui/animations.js";
@@ -432,11 +433,6 @@ export function initWorkoutModule(ctx) {
   }
 
   function updateTodayCounts() {
-    const doneCount = todayPlanItems.filter((i) => i.done).length;
-    const dEl = document.getElementById("today-done-count");
-    const tEl = document.getElementById("today-total-count");
-    if (dEl) dEl.textContent = String(doneCount);
-    if (tEl) tEl.textContent = String(todayPlanItems.length);
     updateTodayVolumeDisplays();
   }
 
@@ -553,18 +549,13 @@ export function initWorkoutModule(ctx) {
       listEl.innerHTML = todayPlanItems
         .map((item, idx) => {
           const rows = ensureSetRows(item);
-          const isEditing = false;
           const isExpanded = expandedTodayIdx === idx;
-          const eqState = parseEquipmentState(item.equip, item.customEquip);
           const eqLabel = formatEquipmentLabel(item.equip, item.customEquip);
-          const isMachineEquip = eqState.base === "機台";
           const doneSetsCount = rows.filter((r) => r.done).length;
           const allSetsDone = rows.length > 0 && doneSetsCount === rows.length;
           item.done = allSetsDone;
 
-          const cardRing = isEditing
-            ? "ring-2 ring-accent/50"
-            : allSetsDone
+          const cardRing = allSetsDone
             ? "ring-1 ring-done/40"
             : isExpanded
             ? "ring-1 ring-accent/35"
@@ -579,7 +570,7 @@ export function initWorkoutModule(ctx) {
                     <span class="swipe-del-label">刪除</span>
                   </button>
                 </div>
-                <div class="swipe-card-front relative z-10 gb-card ${cardRing} px-4 py-3.5 transition-transform duration-200 cursor-pointer touch-pan-y">
+                <div role="button" tabindex="0" aria-expanded="false" class="swipe-card-front relative z-10 gb-card ${cardRing} px-4 py-3.5 transition-transform duration-200 cursor-pointer touch-pan-y">
                   <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2.5 flex-1 min-w-0">
                       <span class="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${allSetsDone ? "gb-pill-done" : "gb-pill-accent"}">
@@ -638,54 +629,32 @@ export function initWorkoutModule(ctx) {
           const isJustExpanded = justExpandedIdx === idx;
           return `
             <div data-card-idx="${idx}" data-collapsed="false" class="today-ex-card ${isJustExpanded ? "card-expand-anim card-animating-guard" : ""} gb-card ${cardRing} p-3.5 sm:p-4 space-y-2.5 select-none overflow-visible">
-              <div class="today-card-header space-y-1.5 cursor-pointer">
+              <div role="button" tabindex="0" aria-expanded="true" class="today-card-header space-y-1.5 cursor-pointer">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2 flex-1 min-w-0">
-                    ${
-                      isEditing
-                        ? `<input type="text" value="${escapeHtml(item.name)}" data-field="name" data-idx="${idx}" class="today-input bg-elevated rounded-2xl px-3 py-1.5 text-[15px] font-bold text-ink flex-1 min-w-0 border-0" placeholder="動作名稱" />`
-                        : `<div class="text-base sm:text-lg font-bold leading-snug truncate ${allSetsDone ? "text-done" : "text-ink"}">${escapeHtml(item.name)}</div>`
-                    }
+                    <div class="text-base sm:text-lg font-bold leading-snug truncate ${allSetsDone ? "text-done" : "text-ink"}">${escapeHtml(item.name)}</div>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
-                    ${
-                      isEditing
-                        ? `<button type="button" data-done-edit="${idx}" class="today-done-edit-btn ripple-host min-h-[34px] px-3 py-1 rounded-full bg-done text-done-ink text-xs font-bold flex items-center gap-1">${iconHtml("check", "w-3.5 h-3.5")}<span>完成</span></button>`
-                        : ""
-                    }
                     <button data-more-idx="${idx}" type="button" aria-label="更多動作選項" title="更多選項" class="today-more-btn w-9 h-9 rounded-full bg-elevated text-muted hover:text-ink flex items-center justify-center">
                       ${iconHtml("more", "w-4 h-4")}
                     </button>
                   </div>
                 </div>
 
-                ${
-                  isEditing
-                    ? `
-                  <div class="flex flex-wrap items-center gap-2">
-                    <select data-idx="${idx}" aria-label="選擇器材" class="today-equip-select bg-elevated rounded-2xl px-2.5 py-1 text-xs text-ink border-0">
-                      ${EQUIPMENT_OPTIONS.map((opt) => `<option value="${escapeHtml(opt)}" ${opt === eqState.base ? "selected" : ""}>${escapeHtml(opt)}</option>`).join("")}
-                    </select>
-                    <input type="text" value="${escapeHtml(eqState.code)}" placeholder="機台編號" data-field="customEquip" data-idx="${idx}" class="today-input w-36 bg-elevated rounded-2xl px-2.5 py-1 text-ink text-xs border-0 ${isMachineEquip ? "" : "hidden"}" />
+                <div class="flex items-center justify-between flex-wrap gap-2">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[11px] font-medium leading-tight">${escapeHtml(item.cat)}</span>
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[11px] font-medium leading-tight">${escapeHtml(eqLabel)}</span>
                   </div>
-                `
-                    : `
-                  <div class="flex items-center justify-between flex-wrap gap-2">
-                    <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="inline-flex items-center px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[11px] font-medium leading-tight">${escapeHtml(item.cat)}</span>
-                      <span class="inline-flex items-center px-2 py-0.5 rounded-full border border-muted/35 text-muted text-[11px] font-medium leading-tight">${escapeHtml(eqLabel)}</span>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <button type="button" data-unit-idx="${idx}" class="today-unit-toggle-btn inline-flex items-center gap-1 min-h-[30px] px-2.5 py-0.5 rounded-full gb-pill-accent text-xs font-bold">
-                        <span>${escapeHtml(item.unit || "kg")}</span>
-                      </button>
-                      <button type="button" data-tier-idx="${idx}" class="today-tier-toggle-btn inline-flex items-center gap-1 min-h-[30px] px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${(WEIGHT_TIER_META[getWeightTierForItem(item)] || WEIGHT_TIER_META.large).cls}">
-                        <span>±${getWeightStepForItem(item, item.unit)}</span>
-                      </button>
-                    </div>
+                  <div class="flex items-center gap-1.5">
+                    <button type="button" data-unit-idx="${idx}" class="today-unit-toggle-btn inline-flex items-center gap-1 min-h-[34px] px-2.5 py-0.5 rounded-full gb-pill-accent text-xs font-bold">
+                      <span>${escapeHtml(item.unit || "kg")}</span>
+                    </button>
+                    <button type="button" data-tier-idx="${idx}" class="today-tier-toggle-btn inline-flex items-center gap-1 min-h-[34px] px-2.5 py-0.5 rounded-full text-xs font-bold tabular-nums ${(WEIGHT_TIER_META[getWeightTierForItem(item)] || WEIGHT_TIER_META.large).cls}">
+                      <span>±${getWeightStepForItem(item, item.unit)}</span>
+                    </button>
                   </div>
-                `
-                }
+                </div>
 
                 <div class="space-y-0.5 tabular-nums">
                   <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted">
@@ -836,99 +805,6 @@ export function initWorkoutModule(ctx) {
       });
     });
 
-    document.querySelectorAll(".today-done-edit-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const idx = parseInt(btn.dataset.doneEdit, 10);
-        todayPlanItems[idx].editing = false;
-        syncCurrentRoutineFromToday();
-        renderTodayPage();
-      });
-    });
-
-    document.querySelectorAll(".today-equip-select").forEach((sel) => {
-      sel.addEventListener("change", () => {
-        const idx = parseInt(sel.dataset.idx, 10);
-        todayPlanItems[idx].equip = sel.value;
-        if (sel.value !== "機台") todayPlanItems[idx].customEquip = "";
-        syncCurrentRoutineFromToday();
-        renderTodayPage();
-      });
-      sel.addEventListener("pointerdown", (e) => e.stopPropagation());
-    });
-
-    document.querySelectorAll(".today-set-done-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        flushActiveWheels();
-        const idx = parseInt(btn.dataset.idx, 10);
-        const sIdx = parseInt(btn.dataset.setIdx, 10);
-        const item = todayPlanItems[idx];
-        if (!item) return;
-        const rows = ensureSetRows(item);
-        if (!rows[sIdx] || rows[sIdx].done) return;
-        rows[sIdx].done = true;
-        triggerHaptic(12);
-        justCheckedSetKey = `${idx}-${sIdx}`;
-        if (workoutSession.status === "idle") startWorkoutSession(true);
-        startRestTimer(parseInt(state.prefs.restSec, 10) || 90);
-        renderTodayPage();
-      });
-    });
-
-    const rowHoldMs = parseInt(state.prefs.holdMs, 10) || 400;
-    document.querySelectorAll('.set-row-item[data-row-locked="true"]').forEach((rowEl) => {
-      let holdTimer = null;
-      let sx = 0;
-      let sy = 0;
-      const clearRowHold = () => {
-        if (holdTimer) {
-          clearTimeout(holdTimer);
-          holdTimer = null;
-        }
-      };
-      rowEl.addEventListener("contextmenu", (e) => e.preventDefault());
-      rowEl.addEventListener("pointerdown", (e) => {
-        if (e.pointerType === "mouse" && e.button !== 0) return;
-        e.stopPropagation();
-        sx = e.clientX;
-        sy = e.clientY;
-        clearRowHold();
-        const idx = parseInt(rowEl.dataset.cardIdx, 10);
-        const sIdx = parseInt(rowEl.dataset.setRowIdx, 10);
-        holdTimer = setTimeout(() => {
-          holdTimer = null;
-          const rows = todayPlanItems[idx] ? ensureSetRows(todayPlanItems[idx]) : null;
-          if (rows && rows[sIdx] && rows[sIdx].done) {
-            rows[sIdx].done = false;
-            triggerHaptic(15);
-            renderTodayPage();
-          }
-        }, rowHoldMs);
-      });
-      rowEl.addEventListener("pointermove", (e) => {
-        if (holdTimer && (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10)) clearRowHold();
-      });
-      rowEl.addEventListener("pointerup", clearRowHold);
-      rowEl.addEventListener("pointercancel", clearRowHold);
-      rowEl.addEventListener("pointerleave", clearRowHold);
-    });
-
-    document.querySelectorAll(".today-set-add").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const idx = parseInt(btn.dataset.idx, 10);
-        const rows = ensureSetRows(todayPlanItems[idx]);
-        const last = rows[rows.length - 1] || { weight: 0, reps: 10 };
-        rows.push({ weight: last.weight, reps: last.reps, done: false });
-        todayPlanItems[idx].sets = rows.length;
-        todayPlanItems[idx].reps = rows.map((r) => r.reps).join(",");
-        justAddedSetKey = `${idx}-${rows.length - 1}`;
-        syncCurrentRoutineFromToday();
-        renderTodayPage();
-      });
-    });
-
     document.querySelectorAll(".today-set-remove").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -936,26 +812,40 @@ export function initWorkoutModule(ctx) {
         const idx = parseInt(btn.dataset.idx, 10);
         const rows = ensureSetRows(todayPlanItems[idx]);
         if (rows.length <= 1) return;
-        btn.dataset.animating = "true";
-        const card = btn.closest(".today-ex-card");
-        const rowEls = card ? card.querySelectorAll(".set-row-item") : [];
-        const lastRowEl = rowEls.length ? rowEls[rowEls.length - 1] : null;
-        if (lastRowEl) {
-          lastRowEl.classList.add("set-row-leaving");
-          setTimeout(() => {
+
+        const performRemoveSet = () => {
+          btn.dataset.animating = "true";
+          const card = btn.closest(".today-ex-card");
+          const rowEls = card ? card.querySelectorAll(".set-row-item") : [];
+          const lastRowEl = rowEls.length ? rowEls[rowEls.length - 1] : null;
+          if (lastRowEl) {
+            lastRowEl.classList.add("set-row-leaving");
+            setTimeout(() => {
+              rows.pop();
+              todayPlanItems[idx].sets = rows.length;
+              todayPlanItems[idx].reps = rows.map((r) => r.reps).join(",");
+              syncCurrentRoutineFromToday();
+              renderTodayPage();
+            }, 240);
+          } else {
             rows.pop();
             todayPlanItems[idx].sets = rows.length;
             todayPlanItems[idx].reps = rows.map((r) => r.reps).join(",");
             syncCurrentRoutineFromToday();
             renderTodayPage();
-          }, 240);
-        } else {
-          rows.pop();
-          todayPlanItems[idx].sets = rows.length;
-          todayPlanItems[idx].reps = rows.map((r) => r.reps).join(",");
-          syncCurrentRoutineFromToday();
-          renderTodayPage();
+          }
+        };
+
+        const lastRow = rows[rows.length - 1];
+        if (lastRow && lastRow.done) {
+          openConfirmDeleteModal(
+            "移除已完成組別？",
+            `第 ${rows.length} 組已勾選完成，確定要移除這組紀錄嗎？`,
+            performRemoveSet
+          );
+          return;
         }
+        performRemoveSet();
       });
     });
 
@@ -1268,6 +1158,25 @@ export function initWorkoutModule(ctx) {
           renderTodayPage();
         }
       });
+
+      const frontTrigger = card.querySelector(".swipe-card-front");
+      frontTrigger?.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        const idx = parseInt(card.dataset.cardIdx, 10);
+        expandedTodayIdx = idx;
+        justExpandedIdx = idx;
+        renderTodayPage();
+      });
+
+      const headerTrigger = card.querySelector(".today-card-header");
+      headerTrigger?.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        if (e.target !== headerTrigger) return;
+        e.preventDefault();
+        expandedTodayIdx = null;
+        renderTodayPage();
+      });
     });
   }
 
@@ -1512,7 +1421,7 @@ export function initWorkoutModule(ctx) {
       endAtMs,
       title: "休息結束！",
       body: "準備開始下一組訓練",
-      icon: "./icons/icon-192-lift-pad.png"
+      icon: "./icons/icon-192-lift-v2.png"
     });
   }
 
@@ -1525,7 +1434,7 @@ export function initWorkoutModule(ctx) {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     const opts = {
       body: "準備開始下一組訓練",
-      icon: "./icons/icon-192-lift-pad.png",
+      icon: "./icons/icon-192-lift-v2.png",
       tag: "gymbro-rest-done",
       renotify: true
     };
@@ -1851,6 +1760,11 @@ export function initWorkoutModule(ctx) {
   const sessionTimerTriggerEl = document.getElementById("session-timer-trigger");
   if (sessionTimerTriggerEl) {
     bindLongPress(sessionTimerTriggerEl, revealSessionReset, () => state.prefs.holdMs);
+    sessionTimerTriggerEl.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      revealSessionReset();
+    });
   }
   document.getElementById("session-reset-btn")?.addEventListener("click", () => {
     showSessionReset = false;
@@ -1873,6 +1787,7 @@ export function initWorkoutModule(ctx) {
     document.getElementById("exercise-action-sheet")?.classList.add("hidden");
     activeExerciseSheetIdx = null;
   }
+  registerModalClose("exercise-action-sheet", closeExerciseActionSheet);
   function openExerciseActionSheet(idx) {
     const item = todayPlanItems[idx];
     const sheet = document.getElementById("exercise-action-sheet");
@@ -2062,6 +1977,7 @@ export function initWorkoutModule(ctx) {
     modalTargetIdx = -1;
     modalTargetRef = null;
   }
+  registerModalClose("exercise-modal", closeExerciseModal);
 
   function applyPickedExercise(newItem) {
     let realIdx = -1;
@@ -2264,7 +2180,7 @@ export function initWorkoutModule(ctx) {
         const isSel = p.key === selectedPresetKey;
         const count = Array.isArray(p.cards) && p.cards.length ? p.cards.length : p.ids ? p.ids.length : 0;
         return `
-          <div data-preset-key="${escapeHtml(p.key)}" class="preset-option-row flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer ${
+          <div data-preset-key="${escapeHtml(p.key)}" role="button" tabindex="0" class="preset-option-row flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer ${
             isSel ? "gb-pill-accent ring-1 ring-accent/45" : "bg-elevated text-ink"
           }">
             <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -2284,6 +2200,14 @@ export function initWorkoutModule(ctx) {
         renderTemplateList();
         prefillFromSelectedTemplate();
       });
+      row.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        if (e.target.closest(".preset-rm-btn")) return;
+        e.preventDefault();
+        selectedPresetKey = row.dataset.presetKey;
+        renderTemplateList();
+        prefillFromSelectedTemplate();
+      });
     });
 
     listEl.querySelectorAll(".preset-rm-btn").forEach((btn) => {
@@ -2293,10 +2217,19 @@ export function initWorkoutModule(ctx) {
         const idx = state.routineTemplates.findIndex((p) => p.key === key);
         if (idx >= 0) {
           const removedShort = state.routineTemplates[idx].short;
-          state.routineTemplates.splice(idx, 1);
-          safeSaveStorage(STORAGE_KEYS.routineTemplates, state.routineTemplates);
-          renderTemplateList();
-          prefillFromSelectedTemplate();
+          openConfirmDeleteModal(
+            "移除課表範本？",
+            `確定要移除「${removedShort}」範本嗎？`,
+            () => {
+              const curIdx = state.routineTemplates.findIndex((p) => p.key === key);
+              if (curIdx < 0) return;
+              state.routineTemplates.splice(curIdx, 1);
+              safeSaveStorage(STORAGE_KEYS.routineTemplates, state.routineTemplates);
+              renderTemplateList();
+              prefillFromSelectedTemplate();
+              showToast(`已移除「${removedShort}」範本`);
+            }
+          );
         }
       });
     });
@@ -2387,15 +2320,15 @@ export function initWorkoutModule(ctx) {
     document.getElementById("combo-edit-modal")?.classList.remove("hidden");
   }
 
-  document.getElementById("combo-edit-close-btn")?.addEventListener("click", () => {
+  function closeComboEditModal() {
     editingComboKey = null;
     document.getElementById("combo-edit-modal")?.classList.add("hidden");
-  });
+  }
+  registerModalClose("combo-edit-modal", closeComboEditModal);
+
+  document.getElementById("combo-edit-close-btn")?.addEventListener("click", closeComboEditModal);
   document.getElementById("combo-edit-modal")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) {
-      editingComboKey = null;
-      e.currentTarget.classList.add("hidden");
-    }
+    if (e.target === e.currentTarget) closeComboEditModal();
   });
 
   document.getElementById("combo-save-as-preset-btn")?.addEventListener("click", () => {
@@ -2454,25 +2387,34 @@ export function initWorkoutModule(ctx) {
 
   document.getElementById("combo-edit-delete-btn")?.addEventListener("click", () => {
     if (!editingComboKey || state.routines.length <= 1) return;
-    const idx = state.routines.findIndex((c) => c.key === editingComboKey);
-    if (idx >= 0) {
-      const removedName = state.routines[idx].short;
-      delete draftItemsByDay[editingComboKey];
-      state.routines.splice(idx, 1);
-      safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-      if (todayDay === editingComboKey) {
-        todayDay = state.routines[0].key;
-        todayPlanItems =
-          Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length
-            ? draftItemsByDay[todayDay]
-            : buildTodayItemsFromRoutine(todayDay);
-        expandedTodayIdx = null;
+    const targetKey = editingComboKey;
+    const targetRoutine = state.routines.find((c) => c.key === targetKey);
+    if (!targetRoutine) return;
+    const removedName = targetRoutine.short || targetRoutine.title || "課表";
+    openConfirmDeleteModal(
+      "刪除課表？",
+      `確定要刪除「${removedName}」課表嗎？歷史訓練紀錄仍會保留。`,
+      () => {
+        const idx = state.routines.findIndex((c) => c.key === targetKey);
+        if (idx < 0 || state.routines.length <= 1) return;
+        delete draftItemsByDay[targetKey];
+        state.routines.splice(idx, 1);
+        safeSaveStorage(STORAGE_KEYS.routines, state.routines);
+        if (todayDay === targetKey) {
+          todayDay = state.routines[0].key;
+          todayPlanItems =
+            Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length
+              ? draftItemsByDay[todayDay]
+              : buildTodayItemsFromRoutine(todayDay);
+          expandedTodayIdx = null;
+        }
+        editingComboKey = null;
+        document.getElementById("combo-edit-modal")?.classList.add("hidden");
+        renderTodayPage();
+        onDataChanged?.();
+        showToast(`已刪除「${removedName}」課表`);
       }
-      editingComboKey = null;
-      document.getElementById("combo-edit-modal")?.classList.add("hidden");
-      renderTodayPage();
-      onDataChanged?.();
-    }
+    );
   });
 
   // --- Draft Restore & Lifecycle ---

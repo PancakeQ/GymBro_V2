@@ -6,7 +6,7 @@
 - **Geometry**: Borderless `24px` cards (`.gb-card`, `.gb-hero-card`), `16px` tiles (`.gb-tile`), `rounded-full` action pills and buttons, `rounded-2xl` form inputs, and `rounded-t-[28px] sm:rounded-3xl` bottom sheets (`rounded-b-[28px] sm:rounded-3xl` for top-anchored search sheets).
 
 ## Brand & Iconography
-- **Header & Splash**: Uses `Banner_label_G2_white.png` wordmark (auto-inverted in `light` theme via `.brand-label-img`). Launches with a 2-second `#app-splash` progress intro before fading out.
+- **Header & Splash**: Uses `Banner_label_G2_white.png` wordmark (auto-inverted in `light` theme via `.brand-label-img`). Launches with a 1.2-second logo-only `#app-splash` intro before fading out.
 - **Icons**: Phosphor Icons (`src/ui/icons.js`) paired with custom 7-part skeleton SVG muscle icons (`src/assets/icons/skeleton/`) mapped by `getPartIconName(cat)` on workout exercise cards.
 
 ## Typography
@@ -17,5 +17,5 @@
 - **4-Tab Navigation**: `訓練` / `體態` / `紀錄` / `營養` + Settings, preserving all V1 workflows while isolating V2 persistence under the `gymbro_v2_app_*` localStorage namespace.
 - **Compact Hero & Routine Collapse**: `#workout-session-bar` pairs daily volume with a compact dot + clock capsule (`#session-timer-trigger`). Starting a session smoothly collapses `#today-routine-collapse` via CSS Grid `1fr -> 0fr` (`280ms`), and expanding an exercise card auto-scrolls it cleanly beneath the header banner.
 - **Top-Anchored Search Sheets**: `#exercise-modal` and `#food-search-modal` slide down from the top (`modal-top-sheet`) so shrinking filtered results pull upward away from the mobile keyboard, with blur-first backdrop taps.
-- **Inline Pure-Tier Weight Wheel**: `.wheel-drum` supports pointer inertia, `role="spinbutton"`, keyboard arrows (`ArrowUp/Down/PageUp/PageDown`), and `snapWeightToTier()` when switching step tiers (`±0.5`, `±1`, `±2.5`).
+- **Inline Pure-Tier Weight Wheel**: `.wheel-drum` supports pointer inertia, `role="slider"`, keyboard arrows (`ArrowUp/Down/PageUp/PageDown`), and `snapWeightToTier()` when switching step tiers (`±0.5`, `±1`, `±2.5`).
 - **Thumb-Zone Feedback & Safety**: `#toast` sits above the bottom nav (auto-offsetting above `#rest-timer-bar` via `.toast-above-rest`). `#rest-done-overlay` flashes full-screen accent (`開始下一組`, `1150ms`). Destructive local wipe requires sliding `#settings-wipe-thumb` all the way across (or keyboard slider activation) to reveal the centered `#settings-wipe-all-btn`.

@@ -33,14 +33,11 @@
   </script>
 </head>
 <body class="h-[100dvh] w-full overflow-hidden flex flex-col antialiased bg-canvas text-ink">
-  <!-- Splash Screen (2s dwell then fade out) -->
-  <div id="app-splash" class="fixed inset-0 z-[120] bg-canvas flex flex-col items-center justify-center gap-6 px-6 select-none" aria-hidden="true">
+  <!-- Splash Screen (1.2s logo-only dwell then fade out) -->
+  <div id="app-splash" class="fixed inset-0 z-[120] bg-canvas flex items-center justify-center px-6 select-none" aria-hidden="true">
     <div class="gb-ambient-glow pointer-events-none absolute inset-x-0 top-0 h-80" aria-hidden="true"></div>
-    <div class="relative z-10 flex flex-col items-center gap-5 splash-logo-in">
+    <div class="relative z-10 flex items-center justify-center splash-logo-in">
       <img src="./icons/Banner_label_G2_white.png" alt="GymBro" class="brand-label-img h-14 sm:h-16 w-auto object-contain" />
-      <div class="w-28 h-1 rounded-full bg-elevated overflow-hidden">
-        <div class="splash-progress-bar h-full rounded-full bg-gradient-to-r from-accent to-highlight"></div>
-      </div>
     </div>
   </div>
 
@@ -54,7 +51,7 @@
         <img src="./icons/Banner_label_G2_white.png" alt="GymBro" class="brand-label-img h-9 sm:h-10 w-auto object-contain shrink-0" />
       </div>
 
-      <button id="open-settings-btn" type="button" aria-label="開啟設定" title="設定" class="ripple-host w-9 h-9 rounded-full text-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0">
+      <button id="open-settings-btn" type="button" aria-label="開啟設定" title="設定" class="ripple-host w-10 h-10 rounded-full text-muted hover:text-ink hover:bg-surface/60 flex items-center justify-center shrink-0">
         <i data-icon="settings" data-icon-class="w-5 h-5"></i>
       </button>
     </div>
@@ -70,13 +67,6 @@
 
   <div id="app-scroll" class="app-scroll-pane no-scrollbar relative z-10 flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
     <main class="max-w-5xl mx-auto px-3.5 sm:px-4 pt-2 pb-64 md:pb-56 space-y-4">
-    <!-- Toast Notification (Thumb-Zone Bottom Offset) -->
-    <div id="toast" role="status" aria-live="polite" class="hidden fixed toast-bottom-offset left-1/2 -translate-x-1/2 z-[98] bg-surface/95 backdrop-blur-md text-ink px-4 py-2.5 rounded-full shadow-float text-xs sm:text-sm font-semibold whitespace-nowrap max-w-[94vw] items-center gap-2">
-      <i data-icon="check-circle" data-icon-class="w-4 h-4 text-done"></i>
-      <span id="toast-text" class="truncate"></span>
-      <button id="toast-undo-btn" type="button" class="hidden ml-1 px-3 py-1.5 rounded-full bg-accent text-accent-ink text-xs font-extrabold whitespace-nowrap shrink-0">復原</button>
-    </div>
-
     <!-- SECTION 1: WORKOUT (TODAY) -->
     <section id="section-today" class="max-w-2xl mx-auto gb-section-stack">
       <!-- Session Telemetry Card -->
@@ -91,7 +81,7 @@
             <div id="today-last-volume-ref" class="text-xs text-muted tabular-nums mt-0.5 truncate">上次：尚無紀錄</div>
           </div>
 
-          <div id="session-timer-trigger" class="shrink-0 cursor-pointer select-none longpress-card bg-elevated/85 rounded-full px-3.5 py-2 flex items-center gap-2" title="長按計時器可顯示重置" aria-label="訓練計時器，長按可顯示重置">
+          <div id="session-timer-trigger" role="button" tabindex="0" class="shrink-0 cursor-pointer select-none longpress-card bg-elevated/85 rounded-full px-3.5 py-2 flex items-center gap-2" title="長按計時器可顯示重置" aria-label="訓練計時器，長按可顯示重置">
             <span id="session-status-icon" class="w-2.5 h-2.5 rounded-full bg-muted shrink-0"></span>
             <span id="session-timer-display" class="text-xl sm:text-2xl font-extrabold text-ink tabular-nums leading-none tracking-tight">00:00</span>
           </div>
@@ -293,7 +283,7 @@
           <button data-period="1y" type="button" class="period-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">1Y</button>
           <button data-period="custom" type="button" class="period-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">自訂</button>
         </div>
-        <div id="strength-custom-range" class="hidden flex flex-nowrap items-center gap-1.5 text-xs gb-tile p-2">
+        <div id="strength-custom-range" class="hidden flex flex-wrap sm:flex-nowrap items-center gap-1.5 text-xs gb-tile p-2">
           <input id="strength-start-date" type="date" aria-label="開始日期" class="flex-1 min-w-0 bg-surface rounded-2xl border-0 px-2.5 py-1 text-ink text-xs" />
           <span class="text-muted shrink-0">至</span>
           <input id="strength-end-date" type="date" aria-label="結束日期" class="flex-1 min-w-0 bg-surface rounded-2xl border-0 px-2.5 py-1 text-ink text-xs" />
@@ -541,7 +531,7 @@
 
               <div>
                 <div class="flex justify-between text-xs mb-1">
-                  <span class="text-muted">熱量調整</span>
+                  <label for="nut-deficit" class="text-muted">熱量調整</label>
                   <span id="deficit-label" class="text-accent font-semibold">-200 kcal (Recomp)</span>
                 </div>
                 <input id="nut-deficit" type="range" min="-500" max="500" step="50" value="-200" class="w-full accent-accent" />
@@ -732,17 +722,17 @@
                 <i data-icon="cloud" data-icon-class="w-5 h-5"></i>
               </div>
               <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="font-bold text-ink text-sm">Google Drive</span>
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span class="font-bold text-ink text-sm whitespace-nowrap">Google Drive</span>
                   <span id="cloud-status-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface text-muted text-[11px] font-semibold shrink-0">
                     <span id="cloud-status-dot" class="w-1.5 h-1.5 rounded-full bg-muted"></span>
                     <span id="cloud-status-text">未連結</span>
                   </span>
                 </div>
-                <div id="cloud-last-sync" class="text-[11px] text-muted tabular-nums truncate mt-0.5">自動同步至個人 Drive 隱藏空間</div>
+                <div id="cloud-last-sync" class="text-[11px] text-muted tabular-nums truncate mt-0.5">私密同步至 Google 雲端硬碟（僅此 App 可見）</div>
               </div>
             </div>
-            <button id="cloud-disconnect-btn" type="button" class="hidden shrink-0 min-h-[32px] px-2.5 py-1 rounded-full text-[11px] font-semibold text-muted hover:text-danger transition-colors">
+            <button id="cloud-disconnect-btn" type="button" class="hidden shrink-0 min-h-[36px] px-2.5 py-1 rounded-full text-[11px] font-semibold text-ink/75 hover:text-danger transition-colors">
               中斷
             </button>
           </div>
@@ -760,11 +750,11 @@
               <span>立即備份</span>
             </button>
             <div class="grid grid-cols-2 gap-2">
-              <button id="cloud-restore-btn" type="button" class="ripple-host bg-surface text-ink min-h-[40px] px-3 py-1.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5">
+              <button id="cloud-restore-btn" type="button" class="ripple-host bg-surface shadow-card text-ink min-h-[44px] px-3 py-1.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5">
                 <i data-icon="cloud-down" data-icon-class="w-4 h-4"></i>
                 <span>從雲端還原</span>
               </button>
-              <button id="cloud-download-btn" type="button" class="ripple-host bg-surface text-ink min-h-[40px] px-3 py-1.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5">
+              <button id="cloud-download-btn" type="button" class="ripple-host bg-surface shadow-card text-ink min-h-[44px] px-3 py-1.5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-1.5">
                 <i data-icon="download" data-icon-class="w-4 h-4"></i>
                 <span>下載雲端檔</span>
               </button>
@@ -778,26 +768,23 @@
           </div>
         </div>
 
-        <div class="space-y-2 pt-0.5">
-          <div class="text-[11px] font-semibold text-muted px-0.5">本機檔案</div>
-          <div class="grid grid-cols-2 gap-2">
-            <button id="backup-export-btn" type="button" class="ripple-host bg-elevated text-ink min-h-[42px] px-3.5 py-2 rounded-2xl font-semibold flex items-center justify-center gap-1.5">
-              <i data-icon="download" data-icon-class="w-4 h-4"></i>
-              <span>匯出備份</span>
-            </button>
-            <button id="backup-import-btn" type="button" class="ripple-host bg-elevated text-ink min-h-[42px] px-3.5 py-2 rounded-2xl font-semibold flex items-center justify-center gap-1.5">
-              <i data-icon="upload" data-icon-class="w-4 h-4"></i>
-              <span>匯入備份</span>
-            </button>
-          </div>
-          <input id="backup-import-file" type="file" accept=".json,application/json" class="hidden" />
-        </div>
-
-        <div id="backup-import-confirm" class="hidden gb-pill-accent rounded-2xl p-3.5 space-y-2.5">
-          <div id="backup-import-summary" class="text-ink leading-relaxed"></div>
-          <div class="flex items-center justify-end gap-2">
-            <button id="backup-import-cancel" type="button" class="min-h-[38px] px-3.5 py-1.5 rounded-full bg-elevated text-muted">取消</button>
-            <button id="backup-import-apply" type="button" class="min-h-[38px] px-4 py-1.5 rounded-full bg-done text-done-ink font-bold">確認覆蓋還原</button>
+        <div id="local-backup-wrap" class="gb-tile overflow-hidden">
+          <button id="local-backup-toggle" type="button" aria-expanded="true" class="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left">
+            <span class="text-xs font-semibold text-ink">本機檔案備份</span>
+            <i id="local-backup-chevron" data-icon="chevron-down" data-icon-class="w-4 h-4 text-muted transition-transform duration-200 rotate-180"></i>
+          </button>
+          <div id="local-backup-body" class="px-3.5 pb-3.5 pt-1">
+            <div class="grid grid-cols-2 gap-2">
+              <button id="backup-export-btn" type="button" class="ripple-host bg-surface shadow-card text-ink min-h-[44px] px-3.5 py-2 rounded-2xl font-semibold flex items-center justify-center gap-1.5">
+                <i data-icon="download" data-icon-class="w-4 h-4"></i>
+                <span>匯出備份</span>
+              </button>
+              <button id="backup-import-btn" type="button" class="ripple-host bg-surface shadow-card text-ink min-h-[44px] px-3.5 py-2 rounded-2xl font-semibold flex items-center justify-center gap-1.5">
+                <i data-icon="upload" data-icon-class="w-4 h-4"></i>
+                <span>匯入備份</span>
+              </button>
+            </div>
+            <input id="backup-import-file" type="file" accept=".json,application/json" aria-label="選擇匯入備份檔" class="hidden" />
           </div>
         </div>
       </div>
@@ -926,11 +913,11 @@
   </nav>
 
   <!-- ONBOARDING QUICK-START MODAL -->
-  <div id="onboarding-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[97] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="ob-modal-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[97] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="space-y-1">
         <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full gb-pill-accent text-[11px] font-bold">GymBro</div>
-        <h2 class="text-lg font-extrabold text-ink">設定你的訓練起點</h2>
+        <h2 id="ob-modal-title" class="text-lg font-extrabold text-ink">設定你的訓練起點</h2>
       </div>
 
       <div class="grid grid-cols-4 gap-2 text-xs">
@@ -980,10 +967,10 @@
   </div>
 
   <!-- ADD ROUTINE MODAL -->
-  <div id="combo-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="combo-modal" role="dialog" aria-modal="true" aria-labelledby="combo-modal-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-ink">新增訓練課表</h3>
+        <h3 id="combo-modal-title" class="text-base font-bold text-ink">新增訓練課表</h3>
         <button id="combo-close-btn" type="button" class="min-h-[34px] px-3.5 py-1 rounded-full bg-elevated text-muted text-xs font-semibold">關閉</button>
       </div>
 
@@ -1014,10 +1001,10 @@
   </div>
 
   <!-- EDIT ROUTINE MODAL -->
-  <div id="combo-edit-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="combo-edit-modal" role="dialog" aria-modal="true" aria-labelledby="combo-edit-modal-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-ink">編輯訓練課表</h3>
+        <h3 id="combo-edit-modal-title" class="text-base font-bold text-ink">編輯訓練課表</h3>
         <button id="combo-edit-close-btn" type="button" class="min-h-[34px] px-3.5 py-1 rounded-full bg-elevated text-muted text-xs font-semibold">關閉</button>
       </div>
       <div class="space-y-3 text-xs">
@@ -1051,7 +1038,7 @@
   </div>
 
   <!-- EXERCISE LIBRARY TOP SHEET -->
-  <div id="exercise-modal" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
+  <div id="exercise-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-50 backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-b-[28px] sm:rounded-3xl w-full max-w-3xl max-h-[85dvh] pt-safe flex flex-col overflow-hidden shadow-sheet">
       <div class="p-4 border-b border-border-subtle flex items-center justify-between gap-2">
         <h3 id="modal-title" class="text-sm sm:text-base font-bold text-ink truncate min-w-0">新增動作</h3>
@@ -1154,7 +1141,7 @@
   </div>
 
   <!-- EXERCISE MORE ACTIONS SHEET -->
-  <div id="exercise-action-sheet" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="exercise-action-sheet" role="dialog" aria-modal="true" aria-labelledby="ex-sheet-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-4 pb-safe space-y-2 shadow-sheet">
       <div class="flex items-center justify-between gap-2 px-1 pb-2 border-b border-border-subtle">
         <h3 id="ex-sheet-title" class="text-sm font-bold text-ink truncate">動作選項</h3>
@@ -1174,14 +1161,14 @@
   </div>
 
   <!-- PARTIAL FINISH CONFIRMATION SHEET -->
-  <div id="partial-finish-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="partial-finish-modal" role="alertdialog" aria-modal="true" aria-labelledby="partial-finish-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-start gap-3">
         <span class="w-10 h-10 rounded-2xl gb-pill-warn flex items-center justify-center shrink-0">
           <i data-icon="warning" data-icon-class="w-5 h-5"></i>
         </span>
         <div class="space-y-1">
-          <h3 class="text-sm font-bold text-ink">尚有未勾選的組別</h3>
+          <h3 id="partial-finish-title" class="text-sm font-bold text-ink">尚有未勾選的組別</h3>
           <p id="partial-finish-msg" class="text-xs text-muted leading-relaxed"></p>
         </div>
       </div>
@@ -1193,7 +1180,7 @@
   </div>
 
   <!-- WORKOUT SUMMARY & PR CELEBRATION MODAL -->
-  <div id="workout-summary-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="workout-summary-modal" role="dialog" aria-modal="true" aria-labelledby="summary-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-center gap-3">
         <span class="w-11 h-11 rounded-2xl gb-pill-done flex items-center justify-center shrink-0">
@@ -1237,10 +1224,10 @@
   </div>
 
   <!-- CUSTOM NUTRITION PRESET SHEET -->
-  <div id="nut-preset-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="nut-preset-modal" role="dialog" aria-modal="true" aria-labelledby="nut-preset-modal-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-bold text-ink">新增常用快捷</h3>
+        <h3 id="nut-preset-modal-title" class="text-base font-bold text-ink">新增常用快捷</h3>
         <button id="nut-preset-close-btn" type="button" class="min-h-[34px] px-3.5 py-1 rounded-full bg-elevated text-muted text-xs font-semibold">關閉</button>
       </div>
       <div class="space-y-3 text-xs">
@@ -1274,10 +1261,10 @@
   </div>
 
   <!-- TAIWAN FITNESS FOOD LIBRARY TOP SHEET -->
-  <div id="food-search-modal" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
+  <div id="food-search-modal" role="dialog" aria-modal="true" aria-labelledby="food-search-modal-title" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[94] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-b-[28px] sm:rounded-3xl w-full max-w-2xl max-h-[85dvh] pt-safe flex flex-col overflow-hidden shadow-sheet">
       <div class="p-4 border-b border-border-subtle flex items-center justify-between gap-2">
-        <h3 class="text-sm sm:text-base font-bold text-ink">食物庫 <span id="food-lib-count" class="text-xs font-semibold text-accent tabular-nums">(260+)</span></h3>
+        <h3 id="food-search-modal-title" class="text-sm sm:text-base font-bold text-ink">食物庫 <span id="food-lib-count" class="text-xs font-semibold text-accent tabular-nums">(260+)</span></h3>
         <div class="flex items-center gap-1.5 shrink-0">
           <button id="food-combo-open-btn" type="button" class="min-h-[34px] px-3.5 py-1.5 rounded-full bg-done text-done-ink text-xs font-bold whitespace-nowrap">+ 組合</button>
           <button id="food-search-close-btn" type="button" class="min-h-[34px] px-3.5 py-1.5 rounded-full bg-elevated text-muted text-xs font-semibold whitespace-nowrap">關閉</button>
@@ -1308,7 +1295,7 @@
   </div>
 
   <!-- CUSTOM FOOD COMBO BUILDER SHEET -->
-  <div id="food-combo-modal" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
+  <div id="food-combo-modal" role="dialog" aria-modal="true" aria-labelledby="combo-food-modal-title" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-b-[28px] sm:rounded-3xl w-full max-w-2xl max-h-[88dvh] pt-safe flex flex-col overflow-hidden shadow-sheet">
       <div class="p-4 border-b border-border-subtle flex items-center justify-between gap-2">
         <h3 id="combo-food-modal-title" class="text-sm sm:text-base font-bold text-ink">建立食物組合</h3>
@@ -1361,10 +1348,10 @@
   </div>
 
   <!-- SETTINGS EXERCISE MANAGER SHEET -->
-  <div id="exercise-manager-modal" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
+  <div id="exercise-manager-modal" role="dialog" aria-modal="true" aria-labelledby="ex-mgr-modal-title" class="hidden modal-backdrop-anim modal-top-sheet gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-start justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-b-[28px] sm:rounded-3xl w-full max-w-2xl max-h-[86dvh] pt-safe flex flex-col overflow-hidden shadow-sheet">
       <div class="p-4 border-b border-border-subtle flex items-center justify-between gap-2">
-        <h3 class="text-sm sm:text-base font-bold text-ink">動作庫管理</h3>
+        <h3 id="ex-mgr-modal-title" class="text-sm sm:text-base font-bold text-ink">動作庫管理</h3>
         <div class="flex items-center gap-1.5 shrink-0">
           <button id="ex-mgr-add-btn" type="button" class="min-h-[34px] px-3.5 py-1.5 rounded-full bg-done text-done-ink text-xs font-bold whitespace-nowrap">+ 新增</button>
           <button id="ex-mgr-close-btn" type="button" class="min-h-[34px] px-3.5 py-1.5 rounded-full bg-elevated text-muted text-xs font-semibold whitespace-nowrap">關閉</button>
@@ -1454,7 +1441,7 @@
   </div>
 
   <!-- PORTION ADJUST SHEET -->
-  <div id="food-portion-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="food-portion-modal" role="dialog" aria-modal="true" aria-labelledby="portion-food-name" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[95] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md p-5 pb-safe space-y-4 shadow-sheet">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
@@ -1470,15 +1457,15 @@
       </div>
 
       <div class="space-y-2.5">
-        <div class="flex items-center gap-1.5">
-          <button id="portion-step-big-minus" type="button" class="min-h-[44px] min-w-[46px] px-2 rounded-2xl bg-elevated text-muted text-xs font-bold tabular-nums">-0.3</button>
-          <button id="portion-step-sm-minus" type="button" class="min-h-[44px] min-w-[46px] px-2 rounded-2xl bg-elevated text-ink text-xs font-bold tabular-nums">-0.1</button>
+        <div class="flex items-center gap-1 sm:gap-1.5">
+          <button id="portion-step-big-minus" type="button" class="min-h-[44px] min-w-[42px] sm:min-w-[46px] px-1.5 sm:px-2 rounded-2xl bg-elevated text-muted text-xs font-bold tabular-nums">-0.3</button>
+          <button id="portion-step-sm-minus" type="button" class="min-h-[44px] min-w-[42px] sm:min-w-[46px] px-1.5 sm:px-2 rounded-2xl bg-elevated text-ink text-xs font-bold tabular-nums">-0.1</button>
           <div class="relative flex-1 min-w-0">
-            <input id="portion-amount-input" type="number" inputmode="decimal" step="0.05" min="0.05" value="1" aria-label="份量數值" class="w-full min-h-[44px] bg-canvas rounded-2xl pl-3 pr-9 py-2 text-center text-base font-extrabold text-ink tabular-nums border-0" />
-            <span id="portion-unit-suffix" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted pointer-events-none">份</span>
+            <input id="portion-amount-input" type="number" inputmode="decimal" step="0.05" min="0.05" value="1" aria-label="份量數值" class="w-full min-h-[44px] bg-canvas rounded-2xl pl-2 pr-7 sm:pl-3 sm:pr-9 py-2 text-center text-base font-extrabold text-ink tabular-nums border-0" />
+            <span id="portion-unit-suffix" class="absolute right-2.5 sm:right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted pointer-events-none">份</span>
           </div>
-          <button id="portion-step-sm-plus" type="button" class="min-h-[44px] min-w-[46px] px-2 rounded-2xl bg-elevated text-ink text-xs font-bold tabular-nums">+0.1</button>
-          <button id="portion-step-big-plus" type="button" class="min-h-[44px] min-w-[46px] px-2 rounded-2xl bg-elevated text-muted text-xs font-bold tabular-nums">+0.3</button>
+          <button id="portion-step-sm-plus" type="button" class="min-h-[44px] min-w-[42px] sm:min-w-[46px] px-1.5 sm:px-2 rounded-2xl bg-elevated text-ink text-xs font-bold tabular-nums">+0.1</button>
+          <button id="portion-step-big-plus" type="button" class="min-h-[44px] min-w-[42px] sm:min-w-[46px] px-1.5 sm:px-2 rounded-2xl bg-elevated text-muted text-xs font-bold tabular-nums">+0.3</button>
         </div>
         <div id="portion-quick-chips" class="grid grid-cols-4 gap-1.5 text-xs tabular-nums"></div>
       </div>
@@ -1508,8 +1495,32 @@
     </div>
   </div>
 
+  <!-- BACKUP RESTORE COMPARISON MODAL -->
+  <div id="backup-restore-modal" role="dialog" aria-modal="true" aria-labelledby="backup-restore-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md shadow-sheet p-5 pb-safe space-y-4">
+      <div class="flex items-start gap-3">
+        <span class="w-10 h-10 rounded-2xl gb-pill-accent flex items-center justify-center shrink-0">
+          <i data-icon="cloud-down" data-icon-class="w-5 h-5"></i>
+        </span>
+        <div class="min-w-0 space-y-0.5">
+          <h3 id="backup-restore-title" class="text-sm sm:text-base font-bold text-ink">確認還原備份？</h3>
+          <p id="backup-restore-meta" class="text-[11px] text-muted tabular-nums"></p>
+        </div>
+      </div>
+
+      <div id="backup-restore-compare" class="grid grid-cols-2 gap-2.5 text-xs tabular-nums"></div>
+
+      <p class="text-[11px] text-muted leading-relaxed">確認後將覆蓋目前本機資料（還原後 6 秒內可點提示「復原」）。</p>
+
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button id="backup-import-cancel" type="button" class="min-h-[44px] px-4 py-2 rounded-full bg-elevated text-ink text-xs font-semibold">取消</button>
+        <button id="backup-import-apply" type="button" class="ripple-host min-h-[44px] px-5 py-2 rounded-full bg-done text-done-ink text-xs font-bold">確認覆蓋還原</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM DELETE SHEET -->
-  <div id="confirm-delete-modal" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[96] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+  <div id="confirm-delete-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-delete-title" class="hidden modal-backdrop-anim gb-backdrop fixed inset-0 z-[97] backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="bg-surface rounded-t-[28px] sm:rounded-3xl w-full max-w-md sm:max-w-sm shadow-sheet p-5 pb-safe space-y-4">
       <div class="flex items-start gap-3">
         <span class="w-10 h-10 rounded-2xl gb-pill-danger flex items-center justify-center shrink-0">
@@ -1525,6 +1536,13 @@
         <button id="confirm-delete-ok" type="button" class="ripple-host min-h-[42px] px-4 py-2 rounded-full bg-danger text-danger-ink text-xs font-bold">確認刪除</button>
       </div>
     </div>
+  </div>
+
+  <!-- Toast Notification (Root-level Thumb-Zone Layer above all modals) -->
+  <div id="toast" role="status" aria-live="polite" class="hidden fixed toast-bottom-offset left-1/2 -translate-x-1/2 z-[98] bg-surface/95 backdrop-blur-md text-ink px-4 py-2.5 rounded-2xl shadow-float text-xs sm:text-sm font-semibold max-w-[92vw] items-center gap-2">
+    <i data-icon="check-circle" data-icon-class="w-4 h-4 text-done"></i>
+    <span id="toast-text" class="whitespace-normal line-clamp-2 leading-snug"></span>
+    <button id="toast-undo-btn" type="button" class="hidden ml-1 px-3 py-1.5 rounded-full bg-accent text-accent-ink text-xs font-extrabold whitespace-nowrap shrink-0">復原</button>
   </div>
 
   <!-- FULL-SCREEN REST-DONE OVERLAY (Signal Yellow ~1.1s Takeover) -->
@@ -1550,12 +1568,12 @@
             <div id="rest-timer-display" class="text-2xl font-extrabold text-ink tabular-nums leading-none mt-1">01:30</div>
           </div>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button id="rest-minus-btn" type="button" class="min-h-[44px] min-w-[46px] px-2.5 rounded-full bg-elevated border-0 text-ink text-xs font-bold tabular-nums">-15s</button>
-          <button id="rest-plus-btn" type="button" class="min-h-[44px] min-w-[46px] px-2.5 rounded-full bg-elevated border-0 text-ink text-xs font-bold tabular-nums">+15s</button>
-          <button id="rest-skip-btn" type="button" class="ripple-host min-h-[44px] px-3.5 rounded-full gb-pill-done text-xs font-bold flex items-center gap-1">
+        <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <button id="rest-minus-btn" type="button" class="min-h-[44px] min-w-[44px] px-2 sm:px-2.5 rounded-full bg-elevated border-0 text-ink text-xs font-bold tabular-nums">-15s</button>
+          <button id="rest-plus-btn" type="button" class="min-h-[44px] min-w-[44px] px-2 sm:px-2.5 rounded-full bg-elevated border-0 text-ink text-xs font-bold tabular-nums">+15s</button>
+          <button id="rest-skip-btn" type="button" class="ripple-host min-h-[44px] px-3 sm:px-3.5 rounded-full gb-pill-done text-xs font-bold flex items-center gap-1 whitespace-nowrap">
             <span>略過</span>
-            <i data-icon="skip" data-icon-class="w-3.5 h-3.5"></i>
+            <span class="hidden min-[360px]:inline-flex"><i data-icon="skip" data-icon-class="w-3.5 h-3.5"></i></span>
           </button>
         </div>
       </div>

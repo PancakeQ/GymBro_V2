@@ -447,6 +447,15 @@ export function disconnectCloudDrive() {
   });
 }
 
+export function clearAllCloudStorage() {
+  disconnectCloudDrive();
+  try {
+    localStorage.removeItem(CLOUD_META_KEY);
+    localStorage.removeItem(CLOUD_SESSION_KEY);
+    localStorage.removeItem(CLOUD_RT_KEY);
+  } catch (_) {}
+}
+
 export async function uploadCloudBackup(state, { interactive = false } = {}) {
   const payload = buildBackupPayload(state);
   const jsonText = JSON.stringify(payload, null, 2);

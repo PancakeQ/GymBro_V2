@@ -1,3 +1,5 @@
+import { dismissModalEl } from "./modal.js";
+
 export function bindLongPress(el, onTrigger, getHoldMs = () => 400) {
   let timer = null;
   let sx = 0;
@@ -108,7 +110,7 @@ export function initSheetDragDismiss() {
       if (curDy > 80) {
         panel.style.transform = "translateY(100%)";
         setTimeout(() => {
-          backdrop.classList.add("hidden");
+          dismissModalEl(backdrop);
           panel.style.transform = "";
           panel.style.transition = "";
         }, 180);

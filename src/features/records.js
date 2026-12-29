@@ -500,7 +500,7 @@ export function initRecordsModule(ctx) {
 
         if (!isEdit) {
           return `
-            <div data-hist-id="${escapeHtml(log.id)}" class="history-log-card longpress-card ${isLatest ? "ring-1 ring-done/45 bg-elevated" : "bg-elevated/75"} rounded-2xl p-3.5 space-y-2 cursor-pointer">
+            <div data-hist-id="${escapeHtml(log.id)}" tabindex="0" class="history-log-card longpress-card ${isLatest ? "ring-1 ring-done/45 bg-elevated" : "bg-elevated/75"} rounded-2xl p-3.5 space-y-2 cursor-pointer">
               <div class="space-y-1">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div class="flex flex-wrap items-center gap-1.5 tabular-nums">
@@ -608,6 +608,17 @@ export function initRecordsModule(ctx) {
         },
         () => state.prefs.holdMs
       );
+      card.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        if (e.target !== card) return;
+        e.preventDefault();
+        const id = card.dataset.histId;
+        const orig = state.workoutLogs.find((l) => l.id === id);
+        if (!orig) return;
+        editingHistoryId = id;
+        historyDraft = JSON.parse(JSON.stringify(orig));
+        renderHistory(document.getElementById("history-search")?.value || "");
+      });
     });
 
     container.querySelectorAll(".hist-draft-meta").forEach((inp) => {
