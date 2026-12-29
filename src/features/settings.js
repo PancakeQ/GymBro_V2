@@ -153,16 +153,21 @@ export function initSettingsModule(ctx) {
     if (exCountEl) {
       exCountEl.textContent = `${getMergedExercises(state).length} 個動作`;
     }
-    const badge = document.getElementById("backup-stats-badge");
-    if (badge) {
-      badge.textContent = `訓練 ${state.workoutLogs.length} · 體態 ${state.bodyLogs.length} · 飲食 ${state.nutritionLogs.length} · 課表 ${state.routines.length}`;
-    }
+    const statW = document.getElementById("backup-stat-workout");
+    const statB = document.getElementById("backup-stat-body");
+    const statN = document.getElementById("backup-stat-nutrition");
+    const statR = document.getElementById("backup-stat-routine");
+    if (statW) statW.textContent = String(state.workoutLogs.length);
+    if (statB) statB.textContent = String(state.bodyLogs.length);
+    if (statN) statN.textContent = String(state.nutritionLogs.length);
+    if (statR) statR.textContent = String(state.routines.length);
+
     const lastEl = document.getElementById("backup-last-at");
     const bannerEl = document.getElementById("backup-reminder-banner");
     const lastIso = getLastBackupTimestamp();
     const days = getDaysSinceLastBackup();
     if (lastEl) {
-      lastEl.textContent = lastIso ? `上次備份：${lastIso.slice(0, 10)}（${days === 0 ? "今天" : `${days} 天前`}）` : "上次備份：尚未備份";
+      lastEl.textContent = lastIso ? `上次備份 ${lastIso.slice(0, 10)}` : "尚未備份";
     }
     const hasData = state.workoutLogs.length > 0 || state.bodyLogs.length > 0 || state.nutritionLogs.length > 0;
     if (bannerEl) {
@@ -377,58 +382,71 @@ export function initSettingsModule(ctx) {
   }
 
   function renderCloudBackupUI() {
+    const panelEl = document.getElementById("cloud-sync-panel");
+    const iconWrap = document.getElementById("cloud-hero-icon-wrap");
     const badgeEl = document.getElementById("cloud-status-badge");
+    const dotEl = document.getElementById("cloud-status-dot");
+    const textEl = document.getElementById("cloud-status-text");
     const subEl = document.getElementById("cloud-last-sync");
+    const discBtn = document.getElementById("cloud-disconnect-btn");
     const discWrap = document.getElementById("cloud-disconnected-actions");
     const connWrap = document.getElementById("cloud-connected-actions");
-    const autoSel = document.getElementById("cloud-auto-sync-select");
+    const autoToggle = document.getElementById("cloud-auto-sync-toggle");
     if (!badgeEl || !subEl) return;
 
     const configured = isCloudConfigured();
     const meta = getCloudMeta();
 
+    const setBadgeState = (stateKey, text, badgeCls, dotCls, iconCls, iconName) => {
+      if (panelEl) panelEl.dataset.cloudState = stateKey;
+      if (textEl) textEl.textContent = text;
+      badgeEl.className = `inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${badgeCls}`;
+      if (dotEl) dotEl.className = `w-1.5 h-1.5 rounded-full ${dotCls}`;
+      if (iconWrap) {
+        iconWrap.className = `w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${iconCls}`;
+        iconWrap.innerHTML = iconHtml(iconName, "w-5 h-5");
+      }
+    };
+
     if (!configured) {
-      badgeEl.textContent = "待設定";
-      badgeEl.className = "px-2.5 py-0.5 rounded-full bg-elevated text-muted text-[11px] font-semibold shrink-0";
+      setBadgeState("disconnected", "待設定", "bg-surface text-muted", "bg-muted", "bg-surface text-accent", "cloud");
       subEl.textContent = "尚未設定 Google Client ID";
+      discBtn?.classList.add("hidden");
       discWrap?.classList.remove("hidden");
       connWrap?.classList.add("hidden");
       return;
     }
 
     if (!meta.connected) {
-      badgeEl.textContent = "未連結";
-      badgeEl.className = "px-2.5 py-0.5 rounded-full bg-elevated text-muted text-[11px] font-semibold shrink-0";
-      subEl.textContent = "連結後可自動備份至個人 Google Drive 隱藏區";
+      setBadgeState("disconnected", "未連結", "bg-surface text-muted", "bg-muted", "bg-surface text-accent", "cloud");
+      subEl.textContent = "自動同步至個人 Drive 隱藏空間";
+      discBtn?.classList.add("hidden");
       discWrap?.classList.remove("hidden");
       connWrap?.classList.add("hidden");
       return;
     }
 
+    discBtn?.classList.remove("hidden");
     discWrap?.classList.add("hidden");
     connWrap?.classList.remove("hidden");
-    if (autoSel) autoSel.value = meta.autoSync ? "on" : "off";
+    if (autoToggle) autoToggle.setAttribute("aria-checked", meta.autoSync ? "true" : "false");
 
     const timeText = formatCloudSyncTime(meta.lastSyncAt);
-    const permanentActive = isPermanentAuthEnabled() && hasPermanentRefreshToken();
     const needsPermanentUpgrade = isPermanentAuthEnabled() && !hasPermanentRefreshToken();
 
     if (meta.pendingSync) {
-      badgeEl.textContent = "待同步";
-      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-warn text-[11px] font-semibold shrink-0";
+      setBadgeState("pending", "待同步", "gb-pill-warn", "bg-warn", "gb-pill-warn", "cloud");
       if (meta.lastError === "AUTH_REQUIRED" || meta.lastError === "AUTH_EXPIRED") {
-        subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}授權已過期，點立即備份重新連結`;
+        subEl.textContent = `${timeText ? `同步於 ${timeText} · ` : ""}授權已過期，點立即備份重新連結`;
       } else {
-        subEl.textContent = `${timeText ? `上次雲端同步：${timeText} · ` : ""}有未同步變更，點立即備份`;
+        subEl.textContent = `${timeText ? `同步於 ${timeText} · ` : ""}有未同步變更，點立即備份`;
       }
     } else if (needsPermanentUpgrade) {
-      badgeEl.textContent = "待升級";
-      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-warn text-[11px] font-semibold shrink-0";
-      subEl.textContent = "點「立即備份」重新授權一次即可啟用永久靜默備份";
+      setBadgeState("pending", "待同步", "gb-pill-warn", "bg-warn", "gb-pill-warn", "cloud");
+      subEl.textContent = "點立即備份重新授權一次即可自動同步";
     } else {
-      badgeEl.textContent = permanentActive ? "已連結（永久）" : "已連結";
-      badgeEl.className = "px-2.5 py-0.5 rounded-full gb-pill-done text-[11px] font-semibold shrink-0";
-      subEl.textContent = timeText ? `上次雲端同步：${timeText}` : "已連結，尚未建立雲端備份";
+      setBadgeState("connected", "已連結", "gb-pill-done", "bg-done", "gb-pill-done", "cloud-check");
+      subEl.textContent = timeText ? `同步於 ${timeText}` : "尚未建立雲端備份";
     }
   }
 
@@ -454,13 +472,9 @@ export function initSettingsModule(ctx) {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const { remoteFile, permanent } = await connectCloudDrive();
+      const { remoteFile } = await connectCloudDrive();
       renderCloudBackupUI();
-      if (permanent) {
-        showToast(remoteFile ? "已連結 Google Drive（永久自動備份已啟用，雲端已有備份檔）" : "已連結 Google Drive（永久自動備份已啟用）");
-      } else {
-        showToast(remoteFile ? "已連結 Google Drive（雲端已有備份檔）" : "已連結 Google Drive，可立即備份");
-      }
+      showToast(remoteFile ? "已連結 Google Drive（雲端已有備份檔）" : "已連結 Google Drive");
     } catch (err) {
       renderCloudBackupUI();
       showToast(mapCloudErrorMsg(err));
@@ -546,8 +560,10 @@ export function initSettingsModule(ctx) {
     showToast("已中斷 Google Drive 連結");
   });
 
-  document.getElementById("cloud-auto-sync-select")?.addEventListener("change", (e) => {
-    setCloudAutoSync(e.target.value === "on");
+  document.getElementById("cloud-auto-sync-toggle")?.addEventListener("click", () => {
+    const next = !getCloudMeta().autoSync;
+    setCloudAutoSync(next);
+    triggerHaptic(10);
     renderCloudBackupUI();
   });
 

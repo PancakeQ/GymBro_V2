@@ -160,6 +160,50 @@
   border-radius: 16px;
 }
 
+/* Cloud Backup Hero Panel (borderless, multi-theme) */
+.gb-cloud-panel {
+  border-radius: 20px;
+  background-color: var(--gb-elevated);
+  background-image: radial-gradient(120% 90% at 100% 0%, rgba(var(--gb-accent-rgb), 0.11) 0%, transparent 62%);
+  transition: background-image 220ms ease;
+}
+.gb-cloud-panel[data-cloud-state="connected"] {
+  background-image: radial-gradient(120% 90% at 100% 0%, rgba(var(--gb-done-rgb), 0.14) 0%, transparent 64%);
+}
+.gb-cloud-panel[data-cloud-state="pending"] {
+  background-image: radial-gradient(120% 90% at 100% 0%, rgba(var(--gb-warn-rgb), 0.14) 0%, transparent 64%);
+}
+
+/* Tactile Pill Switch */
+.gb-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 9999px;
+  background-color: var(--gb-surface);
+  transition: background-color 200ms ease;
+  flex-shrink: 0;
+}
+.gb-switch[aria-checked="true"] {
+  background-color: var(--gb-done);
+}
+.gb-switch-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background-color: var(--gb-ink);
+  transform: translateX(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+}
+.gb-switch[aria-checked="true"] .gb-switch-thumb {
+  transform: translateX(18px);
+  background-color: var(--gb-done-ink);
+}
+
 .gb-cta-primary {
   background-color: var(--gb-accent);
   color: var(--gb-accent-ink);
