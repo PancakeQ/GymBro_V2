@@ -805,6 +805,85 @@ export function initWorkoutModule(ctx) {
       });
     });
 
+    document.querySelectorAll(".today-set-done-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const rowEl = btn.closest(".set-row-item");
+        if (rowEl?.dataset.holdUnlocked === "true") return;
+        flushActiveWheels();
+        const idx = parseInt(btn.dataset.idx, 10);
+        const sIdx = parseInt(btn.dataset.setIdx, 10);
+        const item = todayPlanItems[idx];
+        if (!item) return;
+        const rows = ensureSetRows(item);
+        if (!rows[sIdx]) return;
+        if (rows[sIdx].done) {
+          showToast("長按此列可解鎖", { durationMs: 1500 });
+          return;
+        }
+        rows[sIdx].done = true;
+        triggerHaptic(12);
+        justCheckedSetKey = `${idx}-${sIdx}`;
+        if (workoutSession.status === "idle") startWorkoutSession(true);
+        startRestTimer(parseInt(state.prefs.restSec, 10) || 90);
+        renderTodayPage();
+      });
+    });
+
+    const rowHoldMs = parseInt(state.prefs.holdMs, 10) || 400;
+    document.querySelectorAll('.set-row-item[data-row-locked="true"]').forEach((rowEl) => {
+      let holdTimer = null;
+      let sx = 0;
+      let sy = 0;
+      const clearRowHold = () => {
+        if (holdTimer) {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+      };
+      rowEl.addEventListener("contextmenu", (e) => e.preventDefault());
+      rowEl.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        e.stopPropagation();
+        sx = e.clientX;
+        sy = e.clientY;
+        clearRowHold();
+        const idx = parseInt(rowEl.dataset.cardIdx, 10);
+        const sIdx = parseInt(rowEl.dataset.setRowIdx, 10);
+        holdTimer = setTimeout(() => {
+          holdTimer = null;
+          const rows = todayPlanItems[idx] ? ensureSetRows(todayPlanItems[idx]) : null;
+          if (rows && rows[sIdx] && rows[sIdx].done) {
+            rowEl.dataset.holdUnlocked = "true";
+            rows[sIdx].done = false;
+            triggerHaptic(15);
+            renderTodayPage();
+          }
+        }, rowHoldMs);
+      });
+      rowEl.addEventListener("pointermove", (e) => {
+        if (holdTimer && (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10)) clearRowHold();
+      });
+      rowEl.addEventListener("pointerup", clearRowHold);
+      rowEl.addEventListener("pointercancel", clearRowHold);
+      rowEl.addEventListener("pointerleave", clearRowHold);
+    });
+
+    document.querySelectorAll(".today-set-add").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.dataset.idx, 10);
+        const rows = ensureSetRows(todayPlanItems[idx]);
+        const last = rows[rows.length - 1] || { weight: 0, reps: 10 };
+        rows.push({ weight: last.weight, reps: last.reps, done: false });
+        todayPlanItems[idx].sets = rows.length;
+        todayPlanItems[idx].reps = rows.map((r) => r.reps).join(",");
+        justAddedSetKey = `${idx}-${rows.length - 1}`;
+        syncCurrentRoutineFromToday();
+        renderTodayPage();
+      });
+    });
+
     document.querySelectorAll(".today-set-remove").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();

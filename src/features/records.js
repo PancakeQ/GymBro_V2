@@ -14,6 +14,7 @@ import {
 import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal } from "../ui/modal.js";
 import { bindLongPress } from "../ui/gestures.js";
+import { iconHtml } from "../ui/icons.js";
 import { getChartThemeColors } from "../ui/theme.js";
 import { updateSlidingThumb } from "../ui/animations.js";
 
@@ -502,13 +503,16 @@ export function initRecordsModule(ctx) {
           return `
             <div data-hist-id="${escapeHtml(log.id)}" tabindex="0" class="history-log-card longpress-card ${isLatest ? "ring-1 ring-done/45 bg-elevated" : "bg-elevated/75"} rounded-2xl p-3.5 space-y-2 cursor-pointer">
               <div class="space-y-1">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex flex-wrap items-center gap-1.5 tabular-nums">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-1.5 tabular-nums flex-1 min-w-0">
                     ${isLatest ? `<span class="px-2.5 py-0.5 rounded-full gb-pill-done font-bold text-[10px]">最新</span>` : ""}
                     <span class="text-xs font-bold text-ink">${escapeHtml(log.date)}</span>
                     <span class="px-2.5 py-0.5 rounded-full gb-pill-accent text-[10px] font-semibold">容量 ${sessionVol.toLocaleString()} kg</span>
                     ${log.durationText ? `<span class="px-2.5 py-0.5 rounded-full gb-pill-done text-[10px] font-semibold">${escapeHtml(log.durationText)}</span>` : ""}
                   </div>
+                  <button type="button" data-hist-edit="${escapeHtml(log.id)}" aria-label="編輯 ${escapeHtml(log.date)} 訓練紀錄" title="編輯" class="hist-edit-trigger w-9 h-9 -mr-1.5 -mt-1 rounded-full text-muted/65 hover:text-ink hover:bg-surface/80 flex items-center justify-center shrink-0 transition-colors">
+                    ${iconHtml("edit", "w-3.5 h-3.5")}
+                  </button>
                 </div>
                 <div class="text-sm leading-snug">${formatHistoryTitleHtml(log)}</div>
               </div>
@@ -593,6 +597,18 @@ export function initRecordsModule(ctx) {
         `;
       })
       .join("");
+
+    container.querySelectorAll(".hist-edit-trigger").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.histEdit;
+        const orig = state.workoutLogs.find((l) => l.id === id);
+        if (!orig) return;
+        editingHistoryId = id;
+        historyDraft = JSON.parse(JSON.stringify(orig));
+        renderHistory(document.getElementById("history-search")?.value || "");
+      });
+    });
 
     container.querySelectorAll(".history-log-card").forEach((card) => {
       bindLongPress(

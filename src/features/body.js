@@ -4,6 +4,7 @@ import { escapeHtml, getTodayISO, isDateInPeriod } from "../core/metrics.js";
 import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal } from "../ui/modal.js";
 import { bindLongPress } from "../ui/gestures.js";
+import { iconHtml } from "../ui/icons.js";
 import { getChartThemeColors } from "../ui/theme.js";
 import { updateSlidingThumb } from "../ui/animations.js";
 
@@ -302,8 +303,8 @@ export function initBodyModule(ctx) {
           const isEdit = editingBodyIdx === realIdx && bodyDraft;
           if (!isEdit) {
             return `
-              <div data-body-idx="${realIdx}" tabindex="0" class="body-log-card longpress-card flex flex-wrap items-center justify-between gap-2 gb-tile px-3.5 py-2.5 cursor-pointer">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+              <div data-body-idx="${realIdx}" tabindex="0" class="body-log-card longpress-card flex items-start justify-between gap-2 gb-tile px-3.5 py-2.5 cursor-pointer">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums flex-1 min-w-0">
                   <span class="font-bold text-ink">${escapeHtml(item.date)}</span>
                   <span class="text-done font-bold">${escapeHtml(item.weight)} kg</span>
                   <span class="text-accent">體脂 ${item.fat ? escapeHtml(item.fat) + "%" : "--"}</span>
@@ -312,6 +313,9 @@ export function initBodyModule(ctx) {
                   <span class="text-muted">腰圍 ${item.waist ? escapeHtml(item.waist) + "cm" : "--"}</span>
                   ${item.note ? `<span class="text-muted italic">${escapeHtml(item.note)}</span>` : ""}
                 </div>
+                <button type="button" data-body-edit="${realIdx}" aria-label="編輯 ${escapeHtml(item.date)} 體態紀錄" title="編輯" class="body-edit-trigger w-9 h-9 -mr-1.5 -mt-1 rounded-full text-muted/65 hover:text-ink hover:bg-surface/80 flex items-center justify-center shrink-0 transition-colors">
+                  ${iconHtml("edit", "w-3.5 h-3.5")}
+                </button>
               </div>
             `;
           }
@@ -355,6 +359,17 @@ export function initBodyModule(ctx) {
           `;
         })
         .join("");
+
+      tableEl.querySelectorAll(".body-edit-trigger").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const idx = parseInt(btn.dataset.bodyEdit, 10);
+          if (isNaN(idx) || !state.bodyLogs[idx]) return;
+          editingBodyIdx = idx;
+          bodyDraft = JSON.parse(JSON.stringify(state.bodyLogs[idx]));
+          renderBodySection();
+        });
+      });
 
       tableEl.querySelectorAll(".body-log-card").forEach((card) => {
         bindLongPress(
