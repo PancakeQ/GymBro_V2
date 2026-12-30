@@ -30,8 +30,8 @@ self.addEventListener("message", (event) => {
     const title = msg.title || "休息結束！";
     const options = {
       body: msg.body || "準備開始下一組訓練",
-      icon: msg.icon || "./icons/icon-192-lift-pad.png",
-      badge: msg.icon || "./icons/icon-192-lift-pad.png",
+      icon: msg.icon || "./icons/icon-192-lift-v2.png",
+      badge: msg.icon || "./icons/icon-192-lift-v2.png",
       tag: "gymbro-rest-done",
       renotify: true,
       requireInteraction: false,

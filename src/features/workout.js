@@ -1,28 +1,14 @@
+import { formatEquipmentLabel } from "../data/exercises.js";
+import { STORAGE_KEYS, safeLoadStorage, safeSaveStorage } from "../core/storage.js";
 import {
-  BASE_EXERCISE_LIBRARY,
-  EQUIPMENT_OPTIONS,
-  formatEquipmentLabel,
-  parseEquipmentState
-} from "../data/exercises.js";
-import { ROUTINE_PRESET_PACKS } from "../data/routines.js";
-import { STORAGE_KEYS, getMergedExercises, safeLoadStorage, safeSaveStorage } from "../core/storage.js";
-import {
-  buildRoutineFullTitle,
   calcCompletedItemVolume,
-  calcEpley1RM,
-  detectSessionPRs,
   escapeHtml,
   extractRoutineDesc,
-  formatClock,
-  formatDurationShort,
-  getBaseExerciseName,
   getExercisePR,
-  getTodayISO,
-  toKg
+  getTodayISO
 } from "../core/metrics.js";
 import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal, registerModalClose } from "../ui/modal.js";
-import { bindLongPress } from "../ui/gestures.js";
 import { getPartIconName, iconHtml } from "../ui/icons.js";
 import { animateNumber, triggerHaptic } from "../ui/animations.js";
 import {
@@ -36,9 +22,28 @@ import {
   snapWeightToTier,
   flushActiveWheels
 } from "../ui/wheel.js";
+import {
+  buildTodayItemsFromRoutine,
+  detectNextDay,
+  ensureSetRows,
+  findLatestLoggedExercise,
+  getAllExercises,
+  getExerciseById,
+  getLastSessionTotalVolume,
+  getLatestReferenceData,
+  getRoutineByKey,
+  getVisibleRoutines,
+  getWeeklyCountsMap,
+  hasAnyActiveDraftProgress,
+  hasDoneSetsInItems
+} from "./workout/helpers.js";
+import { createWorkoutTimers } from "./workout/timers.js";
+import { createWorkoutSaveFlow } from "./workout/saveFlow.js";
+import { createExerciseModal } from "./workout/exerciseModal.js";
+import { createRoutineModals } from "./workout/routineModals.js";
 
 export function initWorkoutModule(ctx) {
-  const { state, onWorkoutSaved, onDataChanged, onGotoToday } = ctx;
+  const { state, onWorkoutSaved, onDataChanged } = ctx;
 
   let todayDay = "ppl_push";
   let todayPlanItems = [];
@@ -46,218 +51,12 @@ export function initWorkoutModule(ctx) {
   let justExpandedIdx = null;
   let justAddedSetKey = null;
   let justCheckedSetKey = null;
-
-  // Exercise Modal State
-  let modalMode = "add";
-  let modalTargetIdx = -1;
-  let modalTargetRef = null;
-  let modalSelectedCats = new Set();
-  let modalSelectedEquips = new Set();
-
-  // Draft & Date State
   let draftItemsByDay = {};
   let manualDateOverride = false;
-
-  // Add/Edit Routine Modal State
-  let comboModalMode = "preset";
-  let selectedPackTab = "all";
-  let selectedPresetKey = "";
-  let editingComboKey = null;
   let activeExerciseSheetIdx = null;
 
-  // Session & Rest Timers
-  const workoutSession = {
-    status: "idle",
-    accumulatedSec: 0,
-    startedAtMs: null,
-    intervalId: null
-  };
-
-  const restTimer = {
-    active: false,
-    totalSec: 90,
-    remainingSec: 0,
-    endAtMs: null,
-    intervalId: null
-  };
-
-  let showSessionReset = false;
-  let resetRevealTimer = null;
-
-  function getUserExerciseAliasMap() {
-    const baseById = new Map();
-    BASE_EXERCISE_LIBRARY.forEach((ex) => baseById.set(ex.id, ex));
-    const aliasMap = new Map();
-
-    (state.routines || []).forEach((r) => {
-      if (!Array.isArray(r?.cards)) return;
-      r.cards.forEach((c) => {
-        if (!c?.libId || !baseById.has(c.libId) || aliasMap.has(c.libId)) return;
-        const n = String(c.name || "").trim();
-        if (n && n !== baseById.get(c.libId).name) {
-          aliasMap.set(c.libId, n);
-        }
-      });
-    });
-
-    const sortedLogs = [...(state.workoutLogs || [])].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    for (const log of sortedLogs) {
-      for (const it of log.items || []) {
-        if (!it?.libId || !baseById.has(it.libId) || aliasMap.has(it.libId)) continue;
-        const n = getBaseExerciseName(it);
-        if (n && n !== "未命名動作" && n !== baseById.get(it.libId).name) {
-          aliasMap.set(it.libId, n);
-        }
-      }
-    }
-    return aliasMap;
-  }
-
-  function getAllExercises() {
-    const aliasMap = getUserExerciseAliasMap();
-    return getMergedExercises(state).map((ex) =>
-      ex.isBase && !state.exerciseOverrides?.[ex.id]?.name && aliasMap.has(ex.id)
-        ? { ...ex, name: aliasMap.get(ex.id), defaultName: ex.name }
-        : ex
-    );
-  }
-
-  function getExerciseById(id) {
-    return getAllExercises().find((e) => e.id === id) || null;
-  }
-
-  function getVisibleRoutines() {
-    const vis = state.routines.filter((c) => c.visibleInToday !== false);
-    return vis.length ? vis : state.routines;
-  }
-
-  function getRoutineByKey(key) {
-    return state.routines.find((c) => c.key === key) || state.routines[0];
-  }
-
-  function getWeekStartISO(dateStr) {
-    const d = dateStr ? new Date(dateStr + "T00:00:00") : new Date();
-    const day = d.getDay();
-    const diff = day === 0 ? -6 : 1 - day;
-    d.setDate(d.getDate() + diff);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${dd}`;
-  }
-
-  function getWeeklyCountsMap() {
-    const todayStr = document.getElementById("today-date")?.value || getTodayISO();
-    const weekStart = getWeekStartISO(todayStr);
-    const counts = {};
-    let total = 0;
-    state.workoutLogs.forEach((log) => {
-      if (log.date >= weekStart && log.dayKey) {
-        counts[log.dayKey] = (counts[log.dayKey] || 0) + 1;
-        total += 1;
-      }
-    });
-    return { counts, total };
-  }
-
-  function detectNextDay() {
-    const { counts } = getWeeklyCountsMap();
-    const visible = getVisibleRoutines();
-    const uncompleted = visible.find((c) => !counts[c.key]);
-    return uncompleted ? uncompleted.key : visible[0] ? visible[0].key : "";
-  }
-
-  function ensureSetRows(item) {
-    if (Array.isArray(item.setRows) && item.setRows.length) return item.setRows;
-    const s = Math.max(1, Math.min(12, parseInt(item.sets, 10) || 4));
-    const parts = String(item.reps ?? "")
-      .split(/[,，\s/]+/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-    const fallbackRep = parseInt(parts[0], 10) || 10;
-    const baseW = parseFloat(item.weight) || 0;
-    item.setRows = [];
-    for (let i = 0; i < s; i++) {
-      const repVal = parts[i] !== undefined ? parseInt(parts[i], 10) || fallbackRep : fallbackRep;
-      item.setRows.push({ weight: baseW, reps: repVal, done: false });
-    }
-    return item.setRows;
-  }
-
-  function buildTodayItemsFromRoutine(routineKey) {
-    const routine = getRoutineByKey(routineKey);
-    if (!routine) return [];
-    if (Array.isArray(routine.cards) && routine.cards.length) {
-      return routine.cards.map((c) => ({
-        libId: c.libId || "custom",
-        name: c.name,
-        cat: c.cat || "其他",
-        equip: c.equip || "槓鈴",
-        customEquip: c.customEquip || "",
-        weight: c.weight ?? 20,
-        unit: c.unit || state.prefs.defaultUnit || "kg",
-        weightTier: c.weightTier || "",
-        reps: String(c.reps ?? "10"),
-        sets: c.sets || 4,
-        cue: c.cue || "保持動作控制與呼吸節奏",
-        note: "",
-        done: false
-      }));
-    }
-    const sortedLogs = [...state.workoutLogs].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    return (routine.ids || [])
-      .map((id) => {
-        const lib = getExerciseById(id);
-        let latestMatch = null;
-        for (const log of sortedLogs) {
-          const hit = (log.items || []).find(
-            (it) =>
-              (it.libId && it.libId === id) ||
-              (lib && it.rawName && it.rawName.toLowerCase() === lib.name.toLowerCase()) ||
-              (lib && it.name && getBaseExerciseName(it).toLowerCase() === lib.name.toLowerCase())
-          );
-          if (hit) {
-            latestMatch = hit;
-            break;
-          }
-        }
-        if (!lib && !latestMatch) return null;
-        const resolvedName = lib ? lib.name : getBaseExerciseName(latestMatch) || "自訂動作";
-        const resolvedCat = (lib && lib.cat) || (latestMatch && latestMatch.cat) || "其他";
-        const latestW =
-          latestMatch && Array.isArray(latestMatch.setRows) && latestMatch.setRows.length
-            ? latestMatch.setRows[0].weight
-            : latestMatch && !isNaN(parseFloat(latestMatch.weight))
-            ? parseFloat(latestMatch.weight)
-            : lib?.weight ?? 20;
-        const latestReps =
-          latestMatch && Array.isArray(latestMatch.setRows) && latestMatch.setRows.length
-            ? latestMatch.setRows.map((r) => r.reps).join(",")
-            : latestMatch && (latestMatch.repsRaw || latestMatch.reps)
-            ? String(latestMatch.repsRaw || latestMatch.reps)
-            : String(lib?.reps || 10);
-        const latestSets =
-          latestMatch && Array.isArray(latestMatch.setRows) && latestMatch.setRows.length
-            ? latestMatch.setRows.length
-            : (latestMatch && latestMatch.sets) || lib?.sets || 4;
-
-        return {
-          libId: lib ? lib.id : id,
-          name: resolvedName,
-          cat: resolvedCat,
-          equip: (latestMatch && latestMatch.equip) || lib?.equip || "槓鈴",
-          customEquip: (latestMatch && latestMatch.customEquip) || "",
-          weight: latestW,
-          unit: (latestMatch && latestMatch.unit) || state.prefs.defaultUnit || lib?.unit || "kg",
-          weightTier: lib?.weightTier || "",
-          reps: latestReps,
-          sets: latestSets,
-          cue: lib?.cue || "保持動作控制與呼吸節奏",
-          note: "",
-          done: false
-        };
-      })
-      .filter(Boolean);
+  function currentDateISO() {
+    return document.getElementById("today-date")?.value || getTodayISO();
   }
 
   function syncCurrentRoutineFromToday() {
@@ -284,44 +83,26 @@ export function initWorkoutModule(ctx) {
     onDataChanged?.();
   }
 
-  function hasDoneSetsInItems(items) {
-    return Array.isArray(items) && items.some((it) => Array.isArray(it?.setRows) && it.setRows.some((r) => r.done));
-  }
-
-  function hasAnyActiveDraftProgress(draft) {
-    if (!draft || typeof draft !== "object") return false;
-    if (hasDoneSetsInItems(draft.items)) return true;
-    if (draft.draftItemsByDay && typeof draft.draftItemsByDay === "object") {
-      for (const list of Object.values(draft.draftItemsByDay)) {
-        if (hasDoneSetsInItems(list)) return true;
-      }
-    }
-    if (draft.session && (draft.session.status === "running" || draft.session.status === "paused")) return true;
-    if (draft.rest && draft.rest.active && draft.rest.endAtMs && draft.rest.endAtMs > Date.now()) return true;
-    return false;
-  }
-
   function saveTodayDraft() {
     try {
       if (!Array.isArray(todayPlanItems)) return;
       if (todayDay) draftItemsByDay[todayDay] = todayPlanItems;
-      const dateEl = document.getElementById("today-date");
       const draft = {
-        date: dateEl ? dateEl.value : getTodayISO(),
+        date: currentDateISO(),
         manualDate: manualDateOverride,
         dayKey: todayDay,
         items: todayPlanItems,
         draftItemsByDay,
         expandedTodayIdx,
         session: {
-          status: workoutSession.status,
-          accumulatedSec: workoutSession.accumulatedSec,
-          startedAtMs: workoutSession.startedAtMs
+          status: timers.workoutSession.status,
+          accumulatedSec: timers.workoutSession.accumulatedSec,
+          startedAtMs: timers.workoutSession.startedAtMs
         },
         rest: {
-          active: restTimer.active,
-          totalSec: restTimer.totalSec,
-          endAtMs: restTimer.endAtMs
+          active: timers.restTimer.active,
+          totalSec: timers.restTimer.totalSec,
+          endAtMs: timers.restTimer.endAtMs
         },
         savedAt: Date.now()
       };
@@ -333,65 +114,87 @@ export function initWorkoutModule(ctx) {
     try { localStorage.removeItem(STORAGE_KEYS.todayDraft); } catch (_) {}
   }
 
-  function findLatestLoggedExercise(target) {
-    if (!target || !Array.isArray(state.workoutLogs) || !state.workoutLogs.length) return null;
-    const targetId = target.libId || target.id || "";
-    const targetName = getBaseExerciseName(target).toLowerCase();
-    const targetEqLabel = target.equip ? formatEquipmentLabel(target.equip, target.customEquip) : "";
-    const sorted = [...state.workoutLogs].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+  const timers = createWorkoutTimers({ state, saveTodayDraft });
 
-    if (targetId && targetId !== "custom") {
-      for (const log of sorted) {
-        for (const it of log.items || []) {
-          if (it.libId !== targetId) continue;
-          const itEqLabel = it.equip ? formatEquipmentLabel(it.equip, it.customEquip) : "";
-          if (targetEqLabel && itEqLabel && targetEqLabel !== itEqLabel) continue;
-          return it;
+  createWorkoutSaveFlow({
+    state,
+    getTodayDay: () => todayDay,
+    getTodayPlanItems: () => todayPlanItems,
+    getWorkoutElapsedSec: timers.getWorkoutElapsedSec,
+    resetWorkoutSession: timers.resetWorkoutSession,
+    stopRestTimer: timers.stopRestTimer,
+    syncCurrentRoutineFromToday,
+    onWorkoutSaved,
+    onDataChanged,
+    onAfterSave: (savedDayKey) => {
+      delete draftItemsByDay[savedDayKey];
+      const hasRemainingDrafts = Object.values(draftItemsByDay).some((list) => hasDoneSetsInItems(list));
+      manualDateOverride = false;
+      const todayDateEl = document.getElementById("today-date");
+      if (todayDateEl) todayDateEl.value = getTodayISO();
+
+      todayDay = detectNextDay(state, currentDateISO());
+      if (hasRemainingDrafts && Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length) {
+        todayPlanItems = draftItemsByDay[todayDay];
+      } else {
+        if (!hasRemainingDrafts) {
+          draftItemsByDay = {};
+          clearTodayDraft();
         }
+        todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
       }
+      expandedTodayIdx = null;
+      renderTodayPage();
     }
+  });
 
-    if (targetName) {
-      for (const log of sorted) {
-        for (const it of log.items || []) {
-          if (getBaseExerciseName(it).toLowerCase() !== targetName) continue;
-          const eqLabel = it.equip ? formatEquipmentLabel(it.equip, it.customEquip) : "";
-          if (targetEqLabel && eqLabel !== targetEqLabel) continue;
-          return it;
-        }
+  const exerciseModal = createExerciseModal({
+    state,
+    getAllExercises: () => getAllExercises(state),
+    getExerciseById: (id) => getExerciseById(state, id),
+    findLatestLoggedExercise: (target) => findLatestLoggedExercise(state, target),
+    getTodayPlanItems: () => todayPlanItems,
+    onPickExercise: ({ mode, realIdx, newItem }) => {
+      if (mode === "swap" && realIdx >= 0) {
+        todayPlanItems.splice(realIdx, 1, newItem);
+        expandedTodayIdx = realIdx;
+        justExpandedIdx = realIdx;
+      } else {
+        todayPlanItems.push(newItem);
       }
+      draftItemsByDay[todayDay] = todayPlanItems;
+      syncCurrentRoutineFromToday();
+      renderTodayPage();
     }
-    return null;
-  }
+  });
 
-  function getLatestReferenceData(item) {
-    const it = findLatestLoggedExercise(item);
-    if (it) {
-      const repsDisplay = Array.isArray(it.setRows) && it.setRows.length
-        ? it.setRows.map((r) => r.reps).join(",")
-        : it.repsRaw || it.reps || "-";
-      const setsCount = Array.isArray(it.setRows) && it.setRows.length ? it.setRows.length : it.sets || 4;
-      return {
-        summary: `${it.weight} ${it.unit || "kg"} × ${repsDisplay} × ${setsCount}組`,
-        note: it.note ? String(it.note).trim() : ""
-      };
+  const routineModals = createRoutineModals({
+    state,
+    getTodayDay: () => todayDay,
+    getDraftItemsByDay: () => draftItemsByDay,
+    syncCurrentRoutineFromToday,
+    onRoutineAdded: (newKey) => {
+      todayDay = newKey;
+      todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
+      expandedTodayIdx = null;
+      renderTodayPage();
+      onDataChanged?.();
+    },
+    onRoutineUpdated: () => renderTodayPage(),
+    onRoutineDeleted: (targetKey, removedName) => {
+      if (todayDay === targetKey) {
+        todayDay = state.routines[0].key;
+        todayPlanItems =
+          Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length
+            ? draftItemsByDay[todayDay]
+            : buildTodayItemsFromRoutine(state, todayDay);
+        expandedTodayIdx = null;
+      }
+      renderTodayPage();
+      onDataChanged?.();
+      showToast(`已刪除「${removedName}」課表`);
     }
-    return { summary: "尚無歷史紀錄", note: "" };
-  }
-
-  function getLastSessionTotalVolume(dayKey) {
-    const routine = getRoutineByKey(dayKey);
-    const shortLower = routine ? routine.short.toLowerCase() : "";
-    const sorted = [...state.workoutLogs].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    const match = sorted.find((log) => {
-      if (log.dayKey && log.dayKey === dayKey) return true;
-      if (shortLower && log.title && log.title.toLowerCase().includes(shortLower)) return true;
-      return false;
-    });
-    if (!match || !Array.isArray(match.items)) return null;
-    const totalKg = match.items.reduce((sum, it) => sum + (it.volumeKg || 0), 0);
-    return { totalKg: Math.round(totalKg), date: match.date };
-  }
+  });
 
   function updateTodayVolumeDisplays() {
     let totalKg = 0;
@@ -420,7 +223,7 @@ export function initWorkoutModule(ctx) {
 
     const refEl = document.getElementById("today-last-volume-ref");
     if (refEl) {
-      const lastRef = getLastSessionTotalVolume(todayDay);
+      const lastRef = getLastSessionTotalVolume(state, todayDay);
       if (lastRef) {
         const diff = totalKg - lastRef.totalKg;
         const diffCls = diff >= 0 ? "text-done" : "text-warn";
@@ -432,19 +235,15 @@ export function initWorkoutModule(ctx) {
     }
   }
 
-  function updateTodayCounts() {
-    updateTodayVolumeDisplays();
-  }
-
   function renderTodayPage() {
-    const visibleRoutines = getVisibleRoutines();
+    const visibleRoutines = getVisibleRoutines(state);
     if (!visibleRoutines.some((c) => c.key === todayDay) && visibleRoutines.length) {
       todayDay = visibleRoutines[0].key;
-      todayPlanItems = buildTodayItemsFromRoutine(todayDay);
+      todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
     }
 
-    const { counts, total } = getWeeklyCountsMap();
-    const routine = getRoutineByKey(todayDay);
+    const { counts, total } = getWeeklyCountsMap(state, currentDateISO());
+    const routine = getRoutineByKey(state, todayDay);
 
     const totalBadgeEl = document.getElementById("today-week-total-badge");
     if (totalBadgeEl) totalBadgeEl.textContent = `本週 ${total} 次`;
@@ -498,7 +297,7 @@ export function initWorkoutModule(ctx) {
           clearPillHold();
           holdTimer = setTimeout(() => {
             holdTriggered = true;
-            openComboEditModal(btn.dataset.todayDay);
+            routineModals.openComboEditModal(btn.dataset.todayDay);
           }, holdMsPill);
         });
         btn.addEventListener("pointermove", (e) => {
@@ -519,7 +318,7 @@ export function initWorkoutModule(ctx) {
           if (Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length) {
             todayPlanItems = draftItemsByDay[todayDay];
           } else {
-            todayPlanItems = buildTodayItemsFromRoutine(todayDay);
+            todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
             draftItemsByDay[todayDay] = todayPlanItems;
           }
           expandedTodayIdx = null;
@@ -528,7 +327,7 @@ export function initWorkoutModule(ctx) {
         });
       });
 
-      document.getElementById("today-add-combo-btn")?.addEventListener("click", openAddComboModal);
+      document.getElementById("today-add-combo-btn")?.addEventListener("click", routineModals.openAddComboModal);
     }
 
     const subEl = document.getElementById("today-plan-subtitle");
@@ -595,8 +394,7 @@ export function initWorkoutModule(ctx) {
             `;
           }
 
-          // EXPANDED VIEW
-          const refData = getLatestReferenceData(item);
+          const refData = getLatestReferenceData(state, item);
           const prData = getExercisePR(item, state.workoutLogs);
           const rowsHtml = rows
             .map((row, sIdx) => {
@@ -716,7 +514,7 @@ export function initWorkoutModule(ctx) {
     justAddedSetKey = null;
     justCheckedSetKey = null;
     saveTodayDraft();
-    updateTodayCounts();
+    updateTodayVolumeDisplays();
     attachTodayListeners();
   }
 
@@ -824,8 +622,8 @@ export function initWorkoutModule(ctx) {
         rows[sIdx].done = true;
         triggerHaptic(12);
         justCheckedSetKey = `${idx}-${sIdx}`;
-        if (workoutSession.status === "idle") startWorkoutSession(true);
-        startRestTimer(parseInt(state.prefs.restSec, 10) || 90);
+        if (timers.workoutSession.status === "idle") timers.startWorkoutSession(true);
+        timers.startRestTimer(parseInt(state.prefs.restSec, 10) || 90);
         renderTodayPage();
       });
     });
@@ -1038,7 +836,6 @@ export function initWorkoutModule(ctx) {
       card.addEventListener("pointerdown", (e) => {
         if (e.pointerType === "mouse" && e.button !== 0) return;
         if (e.target.closest("button, input, select, .wheel-clip, .set-row-item")) return;
-        const idx = parseInt(card.dataset.cardIdx, 10);
 
         isPointerDown = true;
         activePointerId = e.pointerId;
@@ -1259,614 +1056,13 @@ export function initWorkoutModule(ctx) {
     });
   }
 
-  // --- Workout Session & Rest Timers ---
-  function getWorkoutElapsedSec() {
-    if (workoutSession.status === "running" && workoutSession.startedAtMs) {
-      return workoutSession.accumulatedSec + Math.floor((Date.now() - workoutSession.startedAtMs) / 1000);
-    }
-    return workoutSession.accumulatedSec;
-  }
-
-  let lastRenderedSessionStatus = null;
-  function renderWorkoutSessionUI() {
-    const statusChanged = lastRenderedSessionStatus !== workoutSession.status;
-    lastRenderedSessionStatus = workoutSession.status;
-    const elapsed = getWorkoutElapsedSec();
-    const clockStr = formatClock(elapsed);
-    const bar = document.getElementById("workout-session-bar");
-    const icon = document.getElementById("session-status-icon");
-    const display = document.getElementById("session-timer-display");
-    const startBtn = document.getElementById("session-start-btn");
-    const pauseBtn = document.getElementById("session-pause-btn");
-    const resetBtn = document.getElementById("session-reset-btn");
-    const routineCollapse = document.getElementById("today-routine-collapse");
-
-    if (display) display.textContent = clockStr;
-    if (routineCollapse) {
-      const collapsed = workoutSession.status !== "idle";
-      routineCollapse.classList.toggle("is-collapsed", collapsed);
-      routineCollapse.setAttribute("aria-hidden", collapsed ? "true" : "false");
-      routineCollapse.inert = collapsed;
-    }
-
-    if (workoutSession.status === "idle") {
-      showSessionReset = false;
-      if (resetRevealTimer) { clearTimeout(resetRevealTimer); resetRevealTimer = null; }
-      if (bar) bar.className = "gb-hero-card px-4 py-3 space-y-2.5";
-      if (icon) icon.className = "w-2.5 h-2.5 rounded-full bg-muted shrink-0";
-      startBtn?.classList.remove("hidden");
-      pauseBtn?.classList.add("hidden");
-      resetBtn?.classList.add("hidden");
-    } else if (workoutSession.status === "running") {
-      if (bar) bar.className = "gb-hero-card px-4 py-3 space-y-2.5 ring-1 ring-done/40";
-      if (icon) icon.className = "w-2.5 h-2.5 rounded-full bg-done shadow-[0_0_8px_var(--gb-done)] shrink-0";
-      startBtn?.classList.add("hidden");
-      if (pauseBtn) {
-        pauseBtn.classList.remove("hidden");
-        if (statusChanged) {
-          pauseBtn.className = "ripple-host flex-1 h-11 px-4 rounded-full bg-elevated text-ink flex items-center justify-center whitespace-nowrap";
-          pauseBtn.setAttribute("aria-label", "暫停訓練");
-          pauseBtn.setAttribute("title", "暫停訓練");
-          const pIco = document.getElementById("session-pause-icon");
-          if (pIco) pIco.outerHTML = iconHtml("pause", "w-5 h-5").replace("<svg", '<svg id="session-pause-icon"');
-        }
-      }
-      if (resetBtn) resetBtn.classList.toggle("hidden", !showSessionReset);
-    } else {
-      if (bar) bar.className = "gb-hero-card px-4 py-3 space-y-2.5 ring-1 ring-warn/40";
-      if (icon) icon.className = "w-2.5 h-2.5 rounded-full bg-warn shrink-0";
-      startBtn?.classList.add("hidden");
-      if (pauseBtn) {
-        pauseBtn.classList.remove("hidden");
-        if (statusChanged) {
-          pauseBtn.className = "ripple-host flex-1 h-11 px-4 rounded-full bg-accent text-accent-ink flex items-center justify-center whitespace-nowrap";
-          pauseBtn.setAttribute("aria-label", "繼續訓練");
-          pauseBtn.setAttribute("title", "繼續訓練");
-          const pIco = document.getElementById("session-pause-icon");
-          if (pIco) pIco.outerHTML = iconHtml("play", "w-5 h-5").replace("<svg", '<svg id="session-pause-icon"');
-        }
-      }
-      if (resetBtn) resetBtn.classList.toggle("hidden", !showSessionReset);
-    }
-  }
-
-  function startWorkoutSession(silent = false) {
-    if (workoutSession.status === "running") return;
-    workoutSession.status = "running";
-    workoutSession.startedAtMs = Date.now();
-    if (workoutSession.intervalId) clearInterval(workoutSession.intervalId);
-    workoutSession.intervalId = setInterval(renderWorkoutSessionUI, 500);
-    renderWorkoutSessionUI();
-    saveTodayDraft();
-  }
-
-  function togglePauseWorkoutSession() {
-    if (workoutSession.status === "running") {
-      workoutSession.accumulatedSec = getWorkoutElapsedSec();
-      workoutSession.startedAtMs = null;
-      workoutSession.status = "paused";
-      if (workoutSession.intervalId) { clearInterval(workoutSession.intervalId); workoutSession.intervalId = null; }
-      renderWorkoutSessionUI();
-      saveTodayDraft();
-    } else if (workoutSession.status === "paused") {
-      startWorkoutSession(true);
-    }
-  }
-
-  function resetWorkoutSession() {
-    if (workoutSession.intervalId) { clearInterval(workoutSession.intervalId); workoutSession.intervalId = null; }
-    workoutSession.status = "idle";
-    workoutSession.accumulatedSec = 0;
-    workoutSession.startedAtMs = null;
-    renderWorkoutSessionUI();
-  }
-
-  function playRestDoneChime() {
-    if (state.prefs.restSound === "off") return;
-    try { if (navigator.vibrate) navigator.vibrate([180, 90, 180]); } catch (_) {}
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-      const aCtx = new AudioCtx();
-      const now = aCtx.currentTime;
-      [880, 1174.66].forEach((freq, i) => {
-        const osc = aCtx.createOscillator();
-        const gain = aCtx.createGain();
-        osc.type = "sine";
-        osc.frequency.setValueAtTime(freq, now + i * 0.16);
-        gain.gain.setValueAtTime(0.001, now + i * 0.16);
-        gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.16 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.24);
-        osc.connect(gain);
-        gain.connect(aCtx.destination);
-        osc.start(now + i * 0.16);
-        osc.stop(now + i * 0.16 + 0.26);
-      });
-    } catch (_) {}
-  }
-
-  let restDoneFlashTimer = null;
-  function triggerRestDoneFlash() {
-    const ov = document.getElementById("rest-done-overlay");
-    if (!ov) return;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      showToast("休息結束，開始下一組！");
-      return;
-    }
-    ov.classList.remove("hidden", "rest-done-overlay-anim");
-    ov.classList.add("flex");
-    void ov.offsetWidth;
-    ov.classList.add("rest-done-overlay-anim");
-    if (restDoneFlashTimer) clearTimeout(restDoneFlashTimer);
-    restDoneFlashTimer = setTimeout(() => {
-      ov.classList.add("hidden");
-      ov.classList.remove("flex", "rest-done-overlay-anim");
-    }, 1150);
-  }
-
-  document.getElementById("rest-done-overlay")?.addEventListener("click", () => {
-    const ov = document.getElementById("rest-done-overlay");
-    if (restDoneFlashTimer) clearTimeout(restDoneFlashTimer);
-    if (ov) {
-      ov.classList.add("hidden");
-      ov.classList.remove("flex", "rest-done-overlay-anim");
-    }
-  });
-
-  let restHideTimer = null;
-  function hideRestBarSmoothly() {
-    const bar = document.getElementById("rest-timer-bar");
-    const scroller = document.getElementById("app-scroll");
-    scroller?.classList.remove("rest-bar-active");
-    if (!bar || bar.classList.contains("hidden")) return;
-    const reduceMotion =
-      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotion) {
-      bar.classList.add("hidden");
-      bar.classList.remove("rest-bar-enter", "rest-bar-exit");
-      return;
-    }
-    if (bar.classList.contains("rest-bar-exit")) return;
-    bar.classList.remove("rest-bar-enter");
-    bar.classList.add("rest-bar-exit");
-    if (restHideTimer) clearTimeout(restHideTimer);
-    restHideTimer = setTimeout(() => {
-      restHideTimer = null;
-      bar.classList.add("hidden");
-      bar.classList.remove("rest-bar-exit");
-    }, 160);
-  }
-
-  function renderRestTimerUI() {
-    const bar = document.getElementById("rest-timer-bar");
-    const disp = document.getElementById("rest-timer-display");
-    const prog = document.getElementById("rest-timer-progress");
-    const scroller = document.getElementById("app-scroll");
-    if (!bar || !disp || !prog) return;
-    if (!restTimer.active) {
-      hideRestBarSmoothly();
-      return;
-    }
-    if (restHideTimer) {
-      clearTimeout(restHideTimer);
-      restHideTimer = null;
-    }
-    bar.classList.remove("hidden", "rest-bar-exit");
-    if (!bar.classList.contains("rest-bar-enter")) {
-      bar.classList.add("rest-bar-enter");
-    }
-    scroller?.classList.add("rest-bar-active");
-    const rem = Math.max(0, Math.ceil((restTimer.endAtMs - Date.now()) / 1000));
-    restTimer.remainingSec = rem;
-    disp.textContent = formatClock(rem);
-    const pct = restTimer.totalSec > 0 ? Math.max(0, Math.min(100, (rem / restTimer.totalSec) * 100)) : 0;
-    prog.style.width = `${pct}%`;
-    if (rem <= 0) {
-      if (restTimer.intervalId) { clearInterval(restTimer.intervalId); restTimer.intervalId = null; }
-      playRestDoneChime();
-      if (document.hidden) showLocalRestDoneNotification();
-      stopRestTimer(true);
-      triggerRestDoneFlash();
-    }
-  }
-
-  function ensureRestNotifyPermission() {
-    if (state.prefs.restNotify === "off") return;
-    if (typeof Notification === "undefined" || Notification.permission !== "default") return;
-    try {
-      Notification.requestPermission().catch(() => {});
-    } catch (_) {}
-  }
-
-  function postRestSwMessage(payload) {
-    if (!("serviceWorker" in navigator)) return;
-    const ctrl = navigator.serviceWorker.controller;
-    if (ctrl) {
-      ctrl.postMessage(payload);
-      return;
-    }
-    navigator.serviceWorker.ready
-      .then((reg) => {
-        if (reg && reg.active) reg.active.postMessage(payload);
-      })
-      .catch(() => {});
-  }
-
-  function scheduleSwRestNotification(endAtMs) {
-    if (state.prefs.restNotify === "off") return;
-    if (typeof Notification !== "undefined" && Notification.permission !== "granted") return;
-    postRestSwMessage({
-      type: "SCHEDULE_REST_NOTIFY",
-      endAtMs,
-      title: "休息結束！",
-      body: "準備開始下一組訓練",
-      icon: "./icons/icon-192-lift-v2.png"
-    });
-  }
-
-  function cancelSwRestNotification() {
-    postRestSwMessage({ type: "CANCEL_REST_NOTIFY" });
-  }
-
-  function showLocalRestDoneNotification() {
-    if (state.prefs.restNotify === "off") return;
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-    const opts = {
-      body: "準備開始下一組訓練",
-      icon: "./icons/icon-192-lift-v2.png",
-      tag: "gymbro-rest-done",
-      renotify: true
-    };
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.ready
-        .then((reg) => reg?.showNotification?.("休息結束！", opts))
-        .catch(() => {});
-    }
-  }
-
-  function startRestTimer(seconds) {
-    const sec = Math.max(5, parseInt(seconds, 10) || 90);
-    restTimer.active = true;
-    restTimer.totalSec = sec;
-    restTimer.remainingSec = sec;
-    restTimer.endAtMs = Date.now() + sec * 1000;
-    if (restTimer.intervalId) clearInterval(restTimer.intervalId);
-    restTimer.intervalId = setInterval(renderRestTimerUI, 250);
-    renderRestTimerUI();
-    saveTodayDraft();
-    ensureRestNotifyPermission();
-    scheduleSwRestNotification(restTimer.endAtMs);
-  }
-
-  function adjustRestTimer(deltaSec) {
-    if (!restTimer.active) return;
-    const curRem = Math.max(0, Math.ceil((restTimer.endAtMs - Date.now()) / 1000));
-    const nextRem = Math.max(5, curRem + deltaSec);
-    restTimer.totalSec = Math.max(restTimer.totalSec, nextRem);
-    restTimer.endAtMs = Date.now() + nextRem * 1000;
-    renderRestTimerUI();
-    scheduleSwRestNotification(restTimer.endAtMs);
-  }
-
-  function stopRestTimer(silent = false) {
-    if (restTimer.intervalId) { clearInterval(restTimer.intervalId); restTimer.intervalId = null; }
-    restTimer.active = false;
-    restTimer.remainingSec = 0;
-    restTimer.endAtMs = null;
-    if (!silent) cancelSwRestNotification();
-    hideRestBarSmoothly();
-    saveTodayDraft();
-  }
-
-  // --- Save Today Workout (Q10-1, Q10-2, Q11) ---
-  function showWorkoutSummaryModal(summaryData) {
-    const modal = document.getElementById("workout-summary-modal");
-    if (!modal) return;
-    document.getElementById("summary-title").textContent = summaryData.title;
-    document.getElementById("summary-duration").textContent = summaryData.durationText || "未計時";
-    document.getElementById("summary-sets").textContent = `${summaryData.totalSets} 組`;
-    document.getElementById("summary-volume").textContent = `${summaryData.totalVolumeKg.toLocaleString()} kg`;
-
-    const deltaEl = document.getElementById("summary-delta-banner");
-    if (deltaEl) {
-      if (summaryData.prevVolumeKg !== null) {
-        const diff = summaryData.totalVolumeKg - summaryData.prevVolumeKg;
-        const cls = diff >= 0 ? "text-done" : "text-warn";
-        deltaEl.innerHTML = `相較上次同課表（${escapeHtml(summaryData.prevDate)}）：<strong class="${cls}">${diff >= 0 ? "+" : ""}${diff.toLocaleString()} kg</strong>`;
-        deltaEl.classList.remove("hidden");
-      } else {
-        deltaEl.classList.add("hidden");
-      }
-    }
-
-    const prBox = document.getElementById("summary-pr-box");
-    const prList = document.getElementById("summary-pr-list");
-    if (prBox && prList) {
-      if (summaryData.prs.length) {
-        prList.innerHTML = summaryData.prs
-          .map((p) => {
-            const tags = [];
-            if (p.beatWeight) tags.push(`最大重量 ${p.newMaxWeightRaw} ${escapeHtml(p.unit)}`);
-            if (p.beat1RM) tags.push(`估算 1RM ${p.new1RMKg} kg`);
-            return `
-              <div class="gb-pill-warn border rounded-xl px-3 py-2 flex items-center justify-between gap-2">
-                <span class="font-bold text-ink truncate">${escapeHtml(p.name)}</span>
-                <span class="font-bold text-warn shrink-0">${tags.join(" · ")}</span>
-              </div>
-            `;
-          })
-          .join("");
-        prBox.classList.remove("hidden");
-      } else {
-        prBox.classList.add("hidden");
-      }
-    }
-
-    modal.classList.remove("hidden");
-  }
-
-  document.getElementById("summary-close-btn")?.addEventListener("click", () => {
-    document.getElementById("workout-summary-modal")?.classList.add("hidden");
-  });
-  document.getElementById("workout-summary-modal")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.add("hidden");
-  });
-
-  function executeSaveCompletedWorkout() {
-    const dateVal = document.getElementById("today-date")?.value || getTodayISO();
-    const routine = getRoutineByKey(todayDay);
-    const elapsedSec = getWorkoutElapsedSec();
-    const durationText = elapsedSec > 0 ? formatDurationShort(elapsedSec) : "";
-    const prevRef = getLastSessionTotalVolume(todayDay);
-
-    const completedItems = [];
-    let totalDoneSets = 0;
-    let totalVolumeKg = 0;
-
-    todayPlanItems.forEach((it) => {
-      const rows = ensureSetRows(it);
-      const doneRows = rows.filter((r) => r.done);
-      if (!doneRows.length) return;
-      totalDoneSets += doneRows.length;
-
-      const eqLabel = formatEquipmentLabel(it.equip, it.customEquip);
-      const unit = it.unit || "kg";
-      const setRowsPayload = doneRows.map((r) => ({
-        weight: parseFloat(r.weight) || 0,
-        reps: parseInt(r.reps, 10) || 0,
-        done: true
-      }));
-      const rawVol = setRowsPayload.reduce((s, r) => s + r.weight * r.reps, 0);
-      const volumeKg = Math.round(unit === "lbs" ? rawVol * 0.453592 : rawVol);
-      totalVolumeKg += volumeKg;
-
-      const maxWeight = Math.max(...setRowsPayload.map((r) => r.weight));
-      const est1RM = Math.max(...setRowsPayload.map((r) => calcEpley1RM(toKg(r.weight, unit), r.reps)));
-      const repsListStr = setRowsPayload.map((r) => r.reps).join(",");
-
-      completedItems.push({
-        libId: it.libId,
-        cat: it.cat || "其他",
-        rawName: it.name,
-        name: `${it.name} [${eqLabel}]`,
-        equip: it.equip,
-        customEquip: it.customEquip || "",
-        weight: maxWeight,
-        unit,
-        repsRaw: repsListStr,
-        sets: setRowsPayload.length,
-        reps: `${repsListStr} × ${setRowsPayload.length}組`,
-        setRows: setRowsPayload,
-        est1RM,
-        volumeKg,
-        note: it.note || ""
-      });
-    });
-
-    if (!completedItems.length) {
-      showToast("請至少勾選一組已完成再儲存");
-      return;
-    }
-
-    const prs = detectSessionPRs(completedItems, state.workoutLogs);
-    const routineName = routine ? routine.short : todayDay;
-    const routineNote = routine ? extractRoutineDesc(routine.short, routine.title) : "";
-    const fullTitle = routine ? buildRoutineFullTitle(routine.short, routine.title) : todayDay;
-
-    state.workoutLogs.unshift({
-      id: "log_" + Date.now(),
-      date: dateVal,
-      dayKey: todayDay,
-      routineName,
-      routineNote,
-      title: fullTitle,
-      durationSec: elapsedSec,
-      durationText,
-      items: completedItems
-    });
-    safeSaveStorage(STORAGE_KEYS.workoutLogs, state.workoutLogs);
-
-    if (routine && Array.isArray(routine.cards)) {
-      todayPlanItems.forEach((it, cIdx) => {
-        const rows = ensureSetRows(it);
-        const doneRows = rows.filter((r) => r.done);
-        if (!doneRows.length || !routine.cards[cIdx]) return;
-        routine.cards[cIdx] = {
-          ...routine.cards[cIdx],
-          libId: it.libId || routine.cards[cIdx].libId || "custom",
-          name: it.name,
-          cat: it.cat || "其他",
-          equip: it.equip || "槓鈴",
-          customEquip: it.customEquip || "",
-          weight: rows[0]?.weight ?? it.weight ?? 20,
-          unit: it.unit || "kg",
-          weightTier: it.weightTier || "",
-          reps: rows.map((r) => r.reps).join(","),
-          sets: rows.length,
-          cue: it.cue || "保持動作控制與呼吸節奏"
-        };
-      });
-      safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-    } else if (routine) {
-      syncCurrentRoutineFromToday();
-    }
-
-    const savedDayKey = todayDay;
-    delete draftItemsByDay[savedDayKey];
-    const hasRemainingDrafts = Object.values(draftItemsByDay).some((list) => hasDoneSetsInItems(list));
-
-    resetWorkoutSession();
-    stopRestTimer(true);
-    manualDateOverride = false;
-    const todayDateEl = document.getElementById("today-date");
-    if (todayDateEl) todayDateEl.value = getTodayISO();
-
-    todayDay = detectNextDay();
-    if (hasRemainingDrafts && Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length) {
-      todayPlanItems = draftItemsByDay[todayDay];
-    } else {
-      if (!hasRemainingDrafts) {
-        draftItemsByDay = {};
-        clearTodayDraft();
-      }
-      todayPlanItems = buildTodayItemsFromRoutine(todayDay);
-    }
-    expandedTodayIdx = null;
-    renderTodayPage();
-    onWorkoutSaved?.();
-    onDataChanged?.();
-
-    showWorkoutSummaryModal({
-      title: fullTitle || "今日訓練",
-      durationText,
-      totalSets: totalDoneSets,
-      totalVolumeKg,
-      prevVolumeKg: prevRef ? prevRef.totalKg : null,
-      prevDate: prevRef ? prevRef.date : "",
-      prs
-    });
-  }
-
-  function requestSaveTodayWorkout() {
-    flushActiveWheels();
-    let doneSets = 0;
-    let uncheckedSets = 0;
-    let doneExercises = 0;
-    todayPlanItems.forEach((it) => {
-      const rows = ensureSetRows(it);
-      const d = rows.filter((r) => r.done).length;
-      if (d > 0) doneExercises += 1;
-      doneSets += d;
-      uncheckedSets += rows.length - d;
-    });
-
-    if (doneSets === 0) {
-      showToast("請至少勾選一組已完成再儲存");
-      return;
-    }
-
-    if (uncheckedSets > 0) {
-      const modal = document.getElementById("partial-finish-modal");
-      const msgEl = document.getElementById("partial-finish-msg");
-      if (msgEl) {
-        msgEl.textContent = `將儲存 ${doneExercises} 個動作、共 ${doneSets} 組已完成紀錄（未勾選的 ${uncheckedSets} 組不會計入）。`;
-      }
-      modal?.classList.remove("hidden");
-      return;
-    }
-
-    executeSaveCompletedWorkout();
-  }
-
-  document.getElementById("partial-finish-cancel")?.addEventListener("click", () => {
-    document.getElementById("partial-finish-modal")?.classList.add("hidden");
-  });
-  document.getElementById("partial-finish-modal")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.add("hidden");
-  });
-  document.getElementById("partial-finish-confirm")?.addEventListener("click", () => {
-    document.getElementById("partial-finish-modal")?.classList.add("hidden");
-    executeSaveCompletedWorkout();
-  });
-
-  function revealSessionReset() {
-    if (workoutSession.status === "idle") return;
-    showSessionReset = true;
-    triggerHaptic(18);
-    renderWorkoutSessionUI();
-    const resetBtn = document.getElementById("session-reset-btn");
-    if (resetBtn) {
-      resetBtn.classList.remove("reset-reveal-anim");
-      void resetBtn.offsetWidth;
-      resetBtn.classList.add("reset-reveal-anim");
-    }
-    if (resetRevealTimer) clearTimeout(resetRevealTimer);
-    resetRevealTimer = setTimeout(() => {
-      showSessionReset = false;
-      renderWorkoutSessionUI();
-    }, 6000);
-  }
-
-  document.getElementById("session-start-btn")?.addEventListener("click", () => startWorkoutSession(false));
-  const sessionPauseBtnEl = document.getElementById("session-pause-btn");
-  if (sessionPauseBtnEl) {
-    let pauseHoldTimer = null;
-    let pauseHoldTriggered = false;
-    const clearPauseHold = () => {
-      if (pauseHoldTimer) { clearTimeout(pauseHoldTimer); pauseHoldTimer = null; }
-    };
-    sessionPauseBtnEl.addEventListener("contextmenu", (e) => e.preventDefault());
-    sessionPauseBtnEl.addEventListener("pointerdown", () => {
-      pauseHoldTriggered = false;
-      clearPauseHold();
-      const holdMs = parseInt(state.prefs.holdMs, 10) || 400;
-      pauseHoldTimer = setTimeout(() => {
-        pauseHoldTriggered = true;
-        revealSessionReset();
-      }, holdMs);
-    });
-    sessionPauseBtnEl.addEventListener("pointerup", clearPauseHold);
-    sessionPauseBtnEl.addEventListener("pointercancel", clearPauseHold);
-    sessionPauseBtnEl.addEventListener("pointerleave", clearPauseHold);
-    sessionPauseBtnEl.addEventListener("click", () => {
-      if (pauseHoldTriggered) {
-        pauseHoldTriggered = false;
-        return;
-      }
-      togglePauseWorkoutSession();
-    });
-  }
-  const sessionTimerTriggerEl = document.getElementById("session-timer-trigger");
-  if (sessionTimerTriggerEl) {
-    bindLongPress(sessionTimerTriggerEl, revealSessionReset, () => state.prefs.holdMs);
-    sessionTimerTriggerEl.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      e.preventDefault();
-      revealSessionReset();
-    });
-  }
-  document.getElementById("session-reset-btn")?.addEventListener("click", () => {
-    showSessionReset = false;
-    if (resetRevealTimer) { clearTimeout(resetRevealTimer); resetRevealTimer = null; }
-    resetWorkoutSession();
-    saveTodayDraft();
-  });
-  document.getElementById("session-rest-btn")?.addEventListener("click", () => startRestTimer(parseInt(state.prefs.restSec, 10) || 90));
-  document.getElementById("today-save-btn")?.addEventListener("click", requestSaveTodayWorkout);
-
-  document.getElementById("rest-minus-btn")?.addEventListener("click", () => adjustRestTimer(-15));
-  document.getElementById("rest-plus-btn")?.addEventListener("click", () => adjustRestTimer(15));
-  document.getElementById("rest-skip-btn")?.addEventListener("click", () => stopRestTimer(false));
-  document.querySelectorAll(".rest-preset-btn").forEach((btn) => {
-    btn.addEventListener("click", () => startRestTimer(parseInt(btn.dataset.restPreset, 10) || 90));
-  });
-
   // --- Exercise Action Sheet ---
   function closeExerciseActionSheet() {
     document.getElementById("exercise-action-sheet")?.classList.add("hidden");
     activeExerciseSheetIdx = null;
   }
   registerModalClose("exercise-action-sheet", closeExerciseActionSheet);
+
   function openExerciseActionSheet(idx) {
     const item = todayPlanItems[idx];
     const sheet = document.getElementById("exercise-action-sheet");
@@ -1876,6 +1072,7 @@ export function initWorkoutModule(ctx) {
     if (titleEl) titleEl.textContent = item.name || "動作選項";
     sheet.classList.remove("hidden");
   }
+
   document.getElementById("exercise-action-sheet")?.addEventListener("click", (e) => {
     if (e.target === e.currentTarget) closeExerciseActionSheet();
   });
@@ -1883,7 +1080,7 @@ export function initWorkoutModule(ctx) {
   document.getElementById("ex-sheet-swap-btn")?.addEventListener("click", () => {
     const idx = activeExerciseSheetIdx;
     closeExerciseActionSheet();
-    if (idx !== null && todayPlanItems[idx]) openExerciseModal("swap", idx);
+    if (idx !== null && todayPlanItems[idx]) exerciseModal.openExerciseModal("swap", idx);
   });
   document.getElementById("ex-sheet-delete-btn")?.addEventListener("click", () => {
     const idx = activeExerciseSheetIdx;
@@ -1908,594 +1105,6 @@ export function initWorkoutModule(ctx) {
     });
   });
 
-  // --- Exercise Library Modal ---
-  function syncCustomMachineCodeVisibility(shouldFocus = false) {
-    const sel = document.getElementById("custom-ex-equip");
-    const wrap = document.getElementById("custom-ex-machine-wrap");
-    const codeInp = document.getElementById("custom-ex-machine-code");
-    if (!sel || !wrap) return;
-    const isMachine = sel.value === "機台";
-    wrap.classList.toggle("hidden", !isMachine);
-    if (isMachine && shouldFocus && codeInp) setTimeout(() => codeInp.focus(), 30);
-  }
-
-  function populateCustomEquipDropdown() {
-    const sel = document.getElementById("custom-ex-equip");
-    if (!sel) return;
-    sel.innerHTML = EQUIPMENT_OPTIONS.map((o) => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
-    syncCustomMachineCodeVisibility(false);
-  }
-
-  function syncModalFilterButtons() {
-    document.querySelectorAll(".cat-btn").forEach((b) => {
-      const val = b.dataset.cat;
-      const active = val === "all" ? modalSelectedCats.size === 0 : modalSelectedCats.has(val);
-      b.className = active
-        ? "cat-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0"
-        : "cat-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated text-muted whitespace-nowrap shrink-0";
-    });
-    document.querySelectorAll(".equip-filter-btn").forEach((b) => {
-      const val = b.dataset.equip;
-      const active = val === "all" ? modalSelectedEquips.size === 0 : modalSelectedEquips.has(val);
-      b.className = active
-        ? "equip-filter-btn px-3 py-1 rounded-full text-xs font-bold bg-done text-done-ink whitespace-nowrap shrink-0"
-        : "equip-filter-btn px-3 py-1 rounded-full text-xs font-medium bg-elevated text-muted whitespace-nowrap shrink-0";
-    });
-  }
-
-  function renderModalCards() {
-    const q = (document.getElementById("modal-search")?.value || "").trim().toLowerCase();
-    const grid = document.getElementById("modal-cards-grid");
-    if (!grid) return;
-
-    const filtered = getAllExercises().filter((ex) => {
-      const matchCat = modalSelectedCats.size === 0 || modalSelectedCats.has(ex.cat);
-      const eqBase = parseEquipmentState(ex.equip, ex.customEquip).base;
-      const matchEquip = modalSelectedEquips.size === 0 || modalSelectedEquips.has(eqBase);
-      const eqLabel = formatEquipmentLabel(ex.equip || "", ex.customEquip).toLowerCase();
-      const matchText =
-        !q ||
-        ex.name.toLowerCase().includes(q) ||
-        (ex.defaultName && ex.defaultName.toLowerCase().includes(q)) ||
-        ex.cat.toLowerCase().includes(q) ||
-        eqLabel.includes(q);
-      return matchCat && matchEquip && matchText;
-    });
-
-    if (!filtered.length) {
-      grid.innerHTML = `<div class="col-span-full text-xs text-muted py-6 text-center">找不到符合條件的動作，可點右上角「+ 自訂動作」。</div>`;
-      return;
-    }
-
-    grid.innerHTML = filtered
-      .map((ex) => {
-        const pr = getExercisePR(ex, state.workoutLogs);
-        const latestMatch = findLatestLoggedExercise(ex);
-        const lastW =
-          latestMatch && Array.isArray(latestMatch.setRows) && latestMatch.setRows.length
-            ? latestMatch.setRows[0].weight
-            : latestMatch && !isNaN(parseFloat(latestMatch.weight))
-            ? parseFloat(latestMatch.weight)
-            : null;
-        const lastUnit = latestMatch ? latestMatch.unit || ex.unit || "kg" : "";
-        const statText =
-          latestMatch && lastW !== null
-            ? pr.appearances > 0
-              ? `上次 ${lastW} ${lastUnit} · 最佳 ${pr.maxWeightRaw} ${pr.maxWeightUnit}`
-              : `上次 ${lastW} ${lastUnit}`
-            : pr.appearances > 0
-            ? `最佳：${pr.maxWeightRaw} ${pr.maxWeightUnit}`
-            : `預設：${ex.weight} ${state.prefs.defaultUnit || ex.unit} · ${ex.reps}×${ex.sets}`;
-        return `
-          <button type="button" data-pick-id="${escapeHtml(ex.id)}" class="pick-ex-card text-left bg-elevated hover:ring-1 hover:ring-accent/60 rounded-2xl p-3 flex flex-col justify-between gap-1.5">
-            <div class="flex items-start justify-between gap-1.5">
-              <span class="text-xs font-bold text-ink leading-snug">${escapeHtml(ex.name)}</span>
-              <span class="px-2 py-0.5 rounded-full bg-surface text-muted text-[10px] shrink-0">${escapeHtml(ex.cat)}</span>
-            </div>
-            <div class="text-[11px] text-done">${escapeHtml(formatEquipmentLabel(ex.equip, ex.customEquip))}</div>
-            <div class="text-[11px] text-accent font-medium truncate tabular-nums">${escapeHtml(statText)}</div>
-          </button>
-        `;
-      })
-      .join("");
-
-    grid.querySelectorAll(".pick-ex-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const lib = getExerciseById(card.dataset.pickId);
-        if (!lib) return;
-        const latestMatch = findLatestLoggedExercise(lib);
-        let pickedWeight = lib.weight ?? 20;
-        let pickedUnit = state.prefs.defaultUnit || lib.unit || "kg";
-        let pickedReps = String(lib.reps || 10);
-        let pickedSets = lib.sets || 4;
-        let pickedSetRows = null;
-
-        if (latestMatch) {
-          pickedUnit = latestMatch.unit || lib.unit || state.prefs.defaultUnit || "kg";
-          if (Array.isArray(latestMatch.setRows) && latestMatch.setRows.length) {
-            pickedSetRows = latestMatch.setRows.map((r) => ({
-              weight: parseFloat(r.weight) || 0,
-              reps: parseInt(r.reps, 10) || 10,
-              done: false
-            }));
-            pickedWeight = pickedSetRows[0].weight;
-            pickedReps = pickedSetRows.map((r) => r.reps).join(",");
-            pickedSets = pickedSetRows.length;
-          } else {
-            pickedWeight = !isNaN(parseFloat(latestMatch.weight)) ? parseFloat(latestMatch.weight) : pickedWeight;
-            pickedReps = String(latestMatch.repsRaw || latestMatch.reps || pickedReps);
-            pickedSets = latestMatch.sets || pickedSets;
-          }
-        }
-
-        const newItem = {
-          libId: lib.id,
-          name: lib.name,
-          cat: lib.cat,
-          equip: lib.equip || "槓鈴",
-          customEquip: lib.customEquip || "",
-          weight: pickedWeight,
-          unit: pickedUnit,
-          weightTier: lib.weightTier || "",
-          reps: pickedReps,
-          sets: pickedSets,
-          ...(pickedSetRows ? { setRows: pickedSetRows } : {}),
-          cue: lib.cue || "保持動作控制與呼吸節奏",
-          note: "",
-          done: false
-        };
-        applyPickedExercise(newItem);
-      });
-    });
-  }
-
-  function closeExerciseModal() {
-    document.getElementById("exercise-modal")?.classList.add("hidden");
-    document.getElementById("modal-new-form")?.classList.add("hidden");
-    modalMode = "add";
-    modalTargetIdx = -1;
-    modalTargetRef = null;
-  }
-  registerModalClose("exercise-modal", closeExerciseModal);
-
-  function applyPickedExercise(newItem) {
-    let realIdx = -1;
-    if (modalMode === "swap") {
-      if (modalTargetRef) realIdx = todayPlanItems.indexOf(modalTargetRef);
-      if (realIdx < 0 && modalTargetIdx >= 0 && modalTargetIdx < todayPlanItems.length) {
-        realIdx = modalTargetIdx;
-      }
-    }
-
-    if (modalMode === "swap" && realIdx >= 0) {
-      const oldName = todayPlanItems[realIdx]?.name || "";
-      todayPlanItems.splice(realIdx, 1, newItem);
-      expandedTodayIdx = realIdx;
-      justExpandedIdx = realIdx;
-    } else {
-      todayPlanItems.push(newItem);
-    }
-
-    draftItemsByDay[todayDay] = todayPlanItems;
-    closeExerciseModal();
-    syncCurrentRoutineFromToday();
-    renderTodayPage();
-  }
-
-  function openExerciseModal(mode, targetIdx) {
-    modalMode = mode;
-    modalTargetIdx = targetIdx;
-    modalTargetRef = mode === "swap" && targetIdx >= 0 ? todayPlanItems[targetIdx] || null : null;
-    modalSelectedCats.clear();
-    modalSelectedEquips.clear();
-    const searchEl = document.getElementById("modal-search");
-    if (searchEl) searchEl.value = "";
-    document.getElementById("modal-new-form")?.classList.add("hidden");
-    const titleEl = document.getElementById("modal-title");
-    if (titleEl) titleEl.textContent = mode === "swap" ? "替換為其他動作" : "新增動作到課表";
-    const newFormTitleEl = document.getElementById("modal-new-form-title");
-    if (newFormTitleEl) {
-      newFormTitleEl.textContent =
-        mode === "swap" && modalTargetRef ? `建立自訂動作並替換「${modalTargetRef.name}」` : "建立自訂動作";
-    }
-    const saveCustomBtn = document.getElementById("custom-ex-save-btn");
-    if (saveCustomBtn) saveCustomBtn.textContent = mode === "swap" ? "建立並替換" : "儲存並新增";
-    populateCustomEquipDropdown();
-    const unitSel = document.getElementById("custom-ex-unit");
-    if (unitSel) unitSel.value = state.prefs.defaultUnit || "kg";
-    syncModalFilterButtons();
-    renderModalCards();
-    document.getElementById("exercise-modal")?.classList.remove("hidden");
-  }
-
-  document.getElementById("today-add-ex-btn")?.addEventListener("click", () => openExerciseModal("add", -1));
-  document.getElementById("modal-close-btn")?.addEventListener("click", closeExerciseModal);
-  document.getElementById("exercise-modal")?.addEventListener("click", (e) => {
-    const modal = e.currentTarget;
-    const activeEl = document.activeElement;
-    const inputFocused =
-      activeEl &&
-      modal.contains(activeEl) &&
-      (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA" || activeEl.tagName === "SELECT");
-    if (e.target === modal) {
-      if (inputFocused) {
-        activeEl.blur();
-        return;
-      }
-      closeExerciseModal();
-    } else if (inputFocused && !e.target.closest("input, textarea, select, button, label")) {
-      activeEl.blur();
-    }
-  });
-  document.getElementById("modal-search")?.addEventListener("input", renderModalCards);
-  document.getElementById("custom-ex-equip")?.addEventListener("change", () => syncCustomMachineCodeVisibility(true));
-  document.getElementById("modal-toggle-new-btn")?.addEventListener("click", () => {
-    document.getElementById("modal-new-form")?.classList.toggle("hidden");
-    syncCustomMachineCodeVisibility(false);
-  });
-  document.getElementById("custom-ex-cancel-btn")?.addEventListener("click", () => document.getElementById("modal-new-form")?.classList.add("hidden"));
-  document.getElementById("custom-ex-save-btn")?.addEventListener("click", () => {
-    const name = document.getElementById("custom-ex-name")?.value.trim();
-    if (!name) { showToast("請輸入新動作名稱"); return; }
-    const rawEquip = document.getElementById("custom-ex-equip")?.value;
-    const codeInp = document.getElementById("custom-ex-machine-code");
-    const machineCode = codeInp ? codeInp.value.trim().replace(/^機[台臺]\s*[-－—]?\s*/, "") : "";
-    const newEx = {
-      id: "custom_ex_" + Date.now(),
-      name,
-      cat: document.getElementById("custom-ex-cat")?.value || "胸",
-      equip: rawEquip === "機台" && machineCode ? `機台-${machineCode}` : rawEquip,
-      customEquip: rawEquip === "機台" ? machineCode : "",
-      weight: parseFloat(document.getElementById("custom-ex-weight")?.value) || 20,
-      unit: document.getElementById("custom-ex-unit")?.value || "kg",
-      reps: document.getElementById("custom-ex-reps")?.value.trim() || "12",
-      sets: parseInt(document.getElementById("custom-ex-sets")?.value, 10) || 4,
-      weightTier: document.getElementById("custom-ex-tier")?.value || "medium",
-      cue: "依當日體感控制離心與呼吸"
-    };
-    state.customExercises.unshift(newEx);
-    safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
-    document.getElementById("custom-ex-name").value = "";
-    if (codeInp) codeInp.value = "";
-    document.getElementById("modal-new-form")?.classList.add("hidden");
-
-    const newItem = {
-      libId: newEx.id,
-      name: newEx.name,
-      cat: newEx.cat,
-      equip: newEx.equip || "槓鈴",
-      customEquip: newEx.customEquip || "",
-      weight: newEx.weight,
-      unit: newEx.unit,
-      weightTier: newEx.weightTier,
-      reps: newEx.reps,
-      sets: newEx.sets,
-      cue: newEx.cue,
-      note: "",
-      done: false
-    };
-    applyPickedExercise(newItem);
-  });
-
-  document.querySelectorAll(".cat-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const val = btn.dataset.cat;
-      if (val === "all") modalSelectedCats.clear();
-      else if (modalSelectedCats.has(val)) modalSelectedCats.delete(val);
-      else modalSelectedCats.add(val);
-      syncModalFilterButtons();
-      renderModalCards();
-    });
-  });
-
-  document.querySelectorAll(".equip-filter-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const val = btn.dataset.equip;
-      if (val === "all") modalSelectedEquips.clear();
-      else if (modalSelectedEquips.has(val)) modalSelectedEquips.delete(val);
-      else modalSelectedEquips.add(val);
-      syncModalFilterButtons();
-      renderModalCards();
-    });
-  });
-
-  // --- Add / Edit Routine Modals ---
-  function renderPackTabs() {
-    const tabsEl = document.getElementById("combo-pack-tabs");
-    if (!tabsEl) return;
-    const tabs = [
-      { id: "all", label: "全部" },
-      ...ROUTINE_PRESET_PACKS.map((p) => ({ id: p.id, label: p.name.split(" ")[0] })),
-      { id: "custom", label: "我的範本" }
-    ];
-    tabsEl.innerHTML = tabs
-      .map((t) => {
-        const active = selectedPackTab === t.id;
-        return `<button type="button" data-pack-tab="${t.id}" class="pack-tab-btn px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-          active ? "bg-accent text-accent-ink" : "bg-elevated text-muted hover:text-ink"
-        }">${escapeHtml(t.label)}</button>`;
-      })
-      .join("");
-    tabsEl.querySelectorAll(".pack-tab-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        selectedPackTab = b.dataset.packTab;
-        renderPackTabs();
-        renderTemplateList();
-      });
-    });
-  }
-
-  function prefillFromSelectedTemplate() {
-    const preset = state.routineTemplates.find((p) => p.key === selectedPresetKey);
-    const shortEl = document.getElementById("new-combo-short");
-    const titleEl = document.getElementById("new-combo-title");
-    if (preset && shortEl && titleEl) {
-      shortEl.value = preset.short;
-      titleEl.value = preset.title.includes("：") ? preset.title.split("：").slice(1).join("：") : preset.title;
-    } else if (shortEl && titleEl) {
-      shortEl.value = "";
-      titleEl.value = "";
-    }
-  }
-
-  function renderTemplateList() {
-    const listEl = document.getElementById("combo-preset-list");
-    if (!listEl) return;
-    const filtered = state.routineTemplates.filter((p) => {
-      if (selectedPackTab === "all") return true;
-      if (selectedPackTab === "custom") return !p.packId || p.packId === "custom";
-      return p.packId === selectedPackTab;
-    });
-
-    if (!filtered.length) {
-      selectedPresetKey = "";
-      listEl.innerHTML = `<div class="bg-elevated border border-dashed border-border-strong rounded-xl p-3 text-center text-[11px] text-muted">此分類尚無課表範本，長按任一課表膠囊即可存為範本。</div>`;
-      return;
-    }
-    if (!filtered.some((p) => p.key === selectedPresetKey)) selectedPresetKey = filtered[0].key;
-
-    listEl.innerHTML = filtered
-      .map((p) => {
-        const isSel = p.key === selectedPresetKey;
-        const count = Array.isArray(p.cards) && p.cards.length ? p.cards.length : p.ids ? p.ids.length : 0;
-        return `
-          <div data-preset-key="${escapeHtml(p.key)}" role="button" tabindex="0" class="preset-option-row flex items-center justify-between gap-2 px-3 py-2 rounded-2xl cursor-pointer ${
-            isSel ? "gb-pill-accent ring-1 ring-accent/45" : "bg-elevated text-ink"
-          }">
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <span class="truncate font-medium">${escapeHtml(p.title)}</span>
-              <span class="px-2 py-0.5 rounded-full bg-surface text-[10px] text-muted shrink-0">${count}動作</span>
-            </div>
-            <button type="button" data-rm-preset-key="${escapeHtml(p.key)}" class="preset-rm-btn px-1.5 py-0.5 rounded-lg text-muted hover:text-danger text-sm leading-none shrink-0" title="移除範本">×</button>
-          </div>
-        `;
-      })
-      .join("");
-
-    listEl.querySelectorAll(".preset-option-row").forEach((row) => {
-      row.addEventListener("click", (e) => {
-        if (e.target.closest(".preset-rm-btn")) return;
-        selectedPresetKey = row.dataset.presetKey;
-        renderTemplateList();
-        prefillFromSelectedTemplate();
-      });
-      row.addEventListener("keydown", (e) => {
-        if (e.key !== "Enter" && e.key !== " ") return;
-        if (e.target.closest(".preset-rm-btn")) return;
-        e.preventDefault();
-        selectedPresetKey = row.dataset.presetKey;
-        renderTemplateList();
-        prefillFromSelectedTemplate();
-      });
-    });
-
-    listEl.querySelectorAll(".preset-rm-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const key = btn.dataset.rmPresetKey;
-        const idx = state.routineTemplates.findIndex((p) => p.key === key);
-        if (idx >= 0) {
-          const removedShort = state.routineTemplates[idx].short;
-          openConfirmDeleteModal(
-            "移除課表範本？",
-            `確定要移除「${removedShort}」範本嗎？`,
-            () => {
-              const curIdx = state.routineTemplates.findIndex((p) => p.key === key);
-              if (curIdx < 0) return;
-              state.routineTemplates.splice(curIdx, 1);
-              safeSaveStorage(STORAGE_KEYS.routineTemplates, state.routineTemplates);
-              renderTemplateList();
-              prefillFromSelectedTemplate();
-              showToast(`已移除「${removedShort}」範本`);
-            }
-          );
-        }
-      });
-    });
-  }
-
-  function setComboModalMode(mode) {
-    comboModalMode = mode;
-    const presetBtn = document.getElementById("combo-mode-preset");
-    const newBtn = document.getElementById("combo-mode-new");
-    const picker = document.getElementById("combo-preset-picker");
-    if (mode === "preset") {
-      presetBtn.className = "py-2 rounded-full font-bold bg-accent text-accent-ink";
-      newBtn.className = "py-2 rounded-full font-semibold text-muted hover:text-ink";
-      picker?.classList.remove("hidden");
-      renderPackTabs();
-      renderTemplateList();
-      prefillFromSelectedTemplate();
-    } else {
-      newBtn.className = "py-2 rounded-full font-bold bg-accent text-accent-ink";
-      presetBtn.className = "py-2 rounded-full font-semibold text-muted hover:text-ink";
-      picker?.classList.add("hidden");
-      document.getElementById("new-combo-short").value = "";
-      document.getElementById("new-combo-title").value = "";
-    }
-  }
-
-  function openAddComboModal() {
-    setComboModalMode(state.routineTemplates.length ? "preset" : "new");
-    document.getElementById("combo-modal")?.classList.remove("hidden");
-  }
-
-  document.getElementById("combo-mode-preset")?.addEventListener("click", () => setComboModalMode("preset"));
-  document.getElementById("combo-mode-new")?.addEventListener("click", () => setComboModalMode("new"));
-  document.getElementById("combo-close-btn")?.addEventListener("click", () => document.getElementById("combo-modal")?.classList.add("hidden"));
-  document.getElementById("combo-modal")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.add("hidden");
-  });
-
-  document.getElementById("combo-save-btn")?.addEventListener("click", () => {
-    const shortName = document.getElementById("new-combo-short")?.value.trim();
-    const titleName = document.getElementById("new-combo-title")?.value.trim();
-    if (!shortName) { showToast("請輸入課表按鈕名稱"); return; }
-    let baseIds = [];
-    let baseCards = null;
-    if (comboModalMode === "preset") {
-      const src = state.routineTemplates.find((p) => p.key === selectedPresetKey);
-      if (src) {
-        baseIds = [...(src.ids || [])];
-        if (Array.isArray(src.cards) && src.cards.length) baseCards = JSON.parse(JSON.stringify(src.cards));
-      }
-    }
-    const newKey = "routine_" + Date.now();
-    const obj = {
-      key: newKey,
-      short: shortName,
-      title: titleName ? `${shortName}：${titleName}` : shortName,
-      visibleInToday: true,
-      ids: baseIds
-    };
-    if (baseCards) obj.cards = baseCards;
-    state.routines.push(obj);
-    safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-    document.getElementById("combo-modal")?.classList.add("hidden");
-    todayDay = newKey;
-    todayPlanItems = buildTodayItemsFromRoutine(todayDay);
-    expandedTodayIdx = null;
-    renderTodayPage();
-    onDataChanged?.();
-  });
-
-  function refreshComboEditPresetUI() {
-    const routine = state.routines.find((c) => c.key === editingComboKey);
-    const isPreset = routine ? state.routineTemplates.some((p) => p.key === routine.key || p.short === routine.short) : false;
-    const lbl = document.getElementById("combo-save-as-preset-label");
-    const unsetBtn = document.getElementById("combo-unset-preset-btn");
-    if (lbl) lbl.textContent = isPreset ? "更新課表範本" : "存為課表範本";
-    unsetBtn?.classList.toggle("hidden", !isPreset);
-  }
-
-  function openComboEditModal(key) {
-    const routine = state.routines.find((c) => c.key === key);
-    if (!routine) return;
-    editingComboKey = key;
-    document.getElementById("edit-combo-short").value = routine.short || "";
-    document.getElementById("edit-combo-title").value = extractRoutineDesc(routine.short, routine.title);
-    document.getElementById("combo-edit-delete-btn")?.classList.toggle("hidden", state.routines.length <= 1);
-    refreshComboEditPresetUI();
-    document.getElementById("combo-edit-modal")?.classList.remove("hidden");
-  }
-
-  function closeComboEditModal() {
-    editingComboKey = null;
-    document.getElementById("combo-edit-modal")?.classList.add("hidden");
-  }
-  registerModalClose("combo-edit-modal", closeComboEditModal);
-
-  document.getElementById("combo-edit-close-btn")?.addEventListener("click", closeComboEditModal);
-  document.getElementById("combo-edit-modal")?.addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) closeComboEditModal();
-  });
-
-  document.getElementById("combo-save-as-preset-btn")?.addEventListener("click", () => {
-    if (!editingComboKey) return;
-    if (editingComboKey === todayDay) syncCurrentRoutineFromToday();
-    const routine = state.routines.find((c) => c.key === editingComboKey);
-    if (!routine) return;
-    const shortName = document.getElementById("edit-combo-short").value.trim() || routine.short;
-    const descInput = document.getElementById("edit-combo-title").value.trim();
-    const titleName = buildRoutineFullTitle(shortName, descInput);
-    const snapshot = {
-      key: routine.key,
-      short: shortName,
-      title: titleName,
-      packId: "custom",
-      ids: [...(routine.ids || [])],
-      cards: Array.isArray(routine.cards) ? JSON.parse(JSON.stringify(routine.cards)) : null
-    };
-    const idx = state.routineTemplates.findIndex((p) => p.key === routine.key || p.short === routine.short);
-    if (idx >= 0) {
-      state.routineTemplates[idx] = snapshot;
-    } else {
-      state.routineTemplates.push(snapshot);
-    }
-    safeSaveStorage(STORAGE_KEYS.routineTemplates, state.routineTemplates);
-    refreshComboEditPresetUI();
-  });
-
-  document.getElementById("combo-unset-preset-btn")?.addEventListener("click", () => {
-    if (!editingComboKey) return;
-    const routine = state.routines.find((c) => c.key === editingComboKey);
-    const idx = routine ? state.routineTemplates.findIndex((p) => p.key === routine.key || p.short === routine.short) : -1;
-    if (idx >= 0) {
-      const name = state.routineTemplates[idx].short;
-      state.routineTemplates.splice(idx, 1);
-      safeSaveStorage(STORAGE_KEYS.routineTemplates, state.routineTemplates);
-      refreshComboEditPresetUI();
-    }
-  });
-
-  document.getElementById("combo-edit-save-btn")?.addEventListener("click", () => {
-    if (!editingComboKey) return;
-    const routine = state.routines.find((c) => c.key === editingComboKey);
-    const newShort = document.getElementById("edit-combo-short").value.trim();
-    const newDesc = document.getElementById("edit-combo-title").value.trim();
-    if (!newShort) { showToast("課表按鈕名稱不可為空"); return; }
-    if (routine) {
-      routine.short = newShort;
-      routine.title = buildRoutineFullTitle(newShort, newDesc);
-      safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-    }
-    editingComboKey = null;
-    document.getElementById("combo-edit-modal")?.classList.add("hidden");
-    renderTodayPage();
-  });
-
-  document.getElementById("combo-edit-delete-btn")?.addEventListener("click", () => {
-    if (!editingComboKey || state.routines.length <= 1) return;
-    const targetKey = editingComboKey;
-    const targetRoutine = state.routines.find((c) => c.key === targetKey);
-    if (!targetRoutine) return;
-    const removedName = targetRoutine.short || targetRoutine.title || "課表";
-    openConfirmDeleteModal(
-      "刪除課表？",
-      `確定要刪除「${removedName}」課表嗎？歷史訓練紀錄仍會保留。`,
-      () => {
-        const idx = state.routines.findIndex((c) => c.key === targetKey);
-        if (idx < 0 || state.routines.length <= 1) return;
-        delete draftItemsByDay[targetKey];
-        state.routines.splice(idx, 1);
-        safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-        if (todayDay === targetKey) {
-          todayDay = state.routines[0].key;
-          todayPlanItems =
-            Array.isArray(draftItemsByDay[todayDay]) && draftItemsByDay[todayDay].length
-              ? draftItemsByDay[todayDay]
-              : buildTodayItemsFromRoutine(todayDay);
-          expandedTodayIdx = null;
-        }
-        editingComboKey = null;
-        document.getElementById("combo-edit-modal")?.classList.add("hidden");
-        renderTodayPage();
-        onDataChanged?.();
-        showToast(`已刪除「${removedName}」課表`);
-      }
-    );
-  });
-
   // --- Draft Restore & Lifecycle ---
   document.getElementById("today-date")?.addEventListener("change", (e) => {
     manualDateOverride = e.target.value !== getTodayISO();
@@ -2505,7 +1114,7 @@ export function initWorkoutModule(ctx) {
   function syncDateIfNeeded(prevTodayISO, nextTodayISO) {
     const dateEl = document.getElementById("today-date");
     if (!dateEl) return;
-    const isIdle = workoutSession.status === "idle" && !hasDoneSetsInItems(todayPlanItems);
+    const isIdle = timers.workoutSession.status === "idle" && !hasDoneSetsInItems(todayPlanItems);
     if (isIdle || !manualDateOverride || dateEl.value === prevTodayISO || !dateEl.value) {
       dateEl.value = nextTodayISO;
       manualDateOverride = false;
@@ -2525,7 +1134,7 @@ export function initWorkoutModule(ctx) {
     }
 
     const dayExists = !!(draft.dayKey && state.routines.some((c) => c.key === draft.dayKey));
-    todayDay = dayExists ? draft.dayKey : detectNextDay();
+    todayDay = dayExists ? draft.dayKey : detectNextDay(state, currentDateISO());
     const dateEl = document.getElementById("today-date");
     if (dateEl) {
       if (draft.date && (draft.date === realToday || (draft.manualDate === true && hasActive))) {
@@ -2537,7 +1146,7 @@ export function initWorkoutModule(ctx) {
       }
     }
 
-    todayPlanItems = dayExists ? draft.items : buildTodayItemsFromRoutine(todayDay);
+    todayPlanItems = dayExists ? draft.items : buildTodayItemsFromRoutine(state, todayDay);
     todayPlanItems.forEach((it) => {
       if (it && it.editing) it.editing = false;
     });
@@ -2552,37 +1161,15 @@ export function initWorkoutModule(ctx) {
         ? draft.expandedTodayIdx
         : null;
 
-    let hadActiveProgress = false;
-    if (draft.session && (draft.session.status === "running" || draft.session.status === "paused")) {
-      workoutSession.status = draft.session.status;
-      workoutSession.accumulatedSec = draft.session.accumulatedSec || 0;
-      workoutSession.startedAtMs = draft.session.startedAtMs || null;
-      if (workoutSession.status === "running") {
-        if (workoutSession.intervalId) clearInterval(workoutSession.intervalId);
-        workoutSession.intervalId = setInterval(renderWorkoutSessionUI, 500);
-      }
-      hadActiveProgress = true;
-    }
-    if (draft.rest && draft.rest.active && draft.rest.endAtMs && draft.rest.endAtMs > Date.now()) {
-      restTimer.active = true;
-      restTimer.totalSec = draft.rest.totalSec || 90;
-      restTimer.endAtMs = draft.rest.endAtMs;
-      if (restTimer.intervalId) clearInterval(restTimer.intervalId);
-      restTimer.intervalId = setInterval(renderRestTimerUI, 250);
-      hadActiveProgress = true;
-    }
-    const anyDone = hasDoneSetsInItems(todayPlanItems) || Object.values(draftItemsByDay).some((l) => hasDoneSetsInItems(l));
-    if (anyDone || hadActiveProgress) {
-      // Restored silently without chatter toast
-    }
+    timers.restoreTimersFromDraft(draft);
     return true;
   }
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) saveTodayDraft();
     else {
-      if (workoutSession.status === "running") renderWorkoutSessionUI();
-      if (restTimer.active) renderRestTimerUI();
+      if (timers.workoutSession.status === "running") timers.renderWorkoutSessionUI();
+      if (timers.restTimer.active) timers.renderRestTimerUI();
     }
   });
   window.addEventListener("pagehide", saveTodayDraft);
@@ -2593,26 +1180,26 @@ export function initWorkoutModule(ctx) {
     manualDateOverride = false;
     const dateEl = document.getElementById("today-date");
     if (dateEl) dateEl.value = getTodayISO();
-    todayDay = detectNextDay();
-    todayPlanItems = buildTodayItemsFromRoutine(todayDay);
+    todayDay = detectNextDay(state, currentDateISO());
+    todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
     expandedTodayIdx = null;
     renderTodayPage();
-    renderWorkoutSessionUI();
-    if (restTimer.active) renderRestTimerUI();
+    timers.renderWorkoutSessionUI();
+    if (timers.restTimer.active) timers.renderRestTimerUI();
   }
 
   const restored = loadAndRestoreTodayDraft();
   if (!restored) {
-    todayDay = detectNextDay();
-    todayPlanItems = buildTodayItemsFromRoutine(todayDay);
+    todayDay = detectNextDay(state, currentDateISO());
+    todayPlanItems = buildTodayItemsFromRoutine(state, todayDay);
   }
 
   return {
-    getAllExercises,
+    getAllExercises: () => getAllExercises(state),
     renderTodayPage,
-    renderWorkoutSessionUI,
-    renderRestTimerUI,
-    isRestActive: () => restTimer.active,
+    renderWorkoutSessionUI: timers.renderWorkoutSessionUI,
+    renderRestTimerUI: timers.renderRestTimerUI,
+    isRestActive: timers.isRestActive,
     syncDateIfNeeded,
     reloadFromState
   };
