@@ -272,8 +272,7 @@ export function createRoutineModals({
       routine.title = buildRoutineFullTitle(newShort, newDesc);
       safeSaveStorage(STORAGE_KEYS.routines, state.routines);
     }
-    editingComboKey = null;
-    document.getElementById("combo-edit-modal")?.classList.add("hidden");
+    closeComboEditModal();
     onRoutineUpdated();
   });
 
@@ -293,8 +292,7 @@ export function createRoutineModals({
         delete draftItemsByDay[targetKey];
         state.routines.splice(idx, 1);
         safeSaveStorage(STORAGE_KEYS.routines, state.routines);
-        editingComboKey = null;
-        document.getElementById("combo-edit-modal")?.classList.add("hidden");
+        closeComboEditModal();
         onRoutineDeleted(targetKey, removedName);
       }
     );
