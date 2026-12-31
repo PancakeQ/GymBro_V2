@@ -42,6 +42,19 @@ export function formatEquipmentLabel(equip, customEquip = "") {
   return base;
 }
 
+export function isBodyweightLoadItem(item) {
+  if (!item || typeof item !== "object") return false;
+  const { base } = parseEquipmentState(item.equip, item.customEquip);
+  if (base !== "徒手") return false;
+  if (item.cat === "核心") return false;
+  if (item.libId === "plank" || item.libId === "hanging_leg_raise") return false;
+  const name = String(item.rawName || item.name || "");
+  if (/秒|plank|平板|支撐|棒式|捲腹|舉腿|crunch|sit[\s-]?up|leg[\s-]?raise/i.test(name)) {
+    return false;
+  }
+  return true;
+}
+
 export const BASE_EXERCISE_LIBRARY = [
   // 下肢
   { id: "squat", name: "槓鈴深蹲", cat: "下肢", equip: "槓鈴", weight: 60, unit: "kg", reps: 8, sets: 4, weightTier: "large", cue: "核心繃緊、膝蓋對齊腳尖，穩定控制離心" },

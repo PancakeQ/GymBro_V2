@@ -253,3 +253,35 @@ export function getLastSessionTotalVolume(state, dayKey) {
   const totalKg = match.items.reduce((sum, it) => sum + (it.volumeKg || 0), 0);
   return { totalKg: Math.round(totalKg), date: match.date };
 }
+
+export function patchWorkoutItemsFromExercise(items, libId, patch) {
+  if (!Array.isArray(items) || !libId || !patch) return 0;
+  let count = 0;
+  items.forEach((it) => {
+    if (!it || it.libId !== libId) return;
+    if (patch.name !== undefined) it.name = patch.name;
+    if (patch.cat !== undefined) it.cat = patch.cat;
+    if (patch.equip !== undefined) it.equip = patch.equip;
+    if (patch.customEquip !== undefined) it.customEquip = patch.customEquip;
+    if (patch.weightTier !== undefined) it.weightTier = patch.weightTier;
+    count += 1;
+  });
+  return count;
+}
+
+export function patchDraftsFromExercise(todayPlanItems, draftItemsByDay, libId, patch) {
+  const visited = new Set();
+  let total = 0;
+  if (Array.isArray(todayPlanItems)) {
+    visited.add(todayPlanItems);
+    total += patchWorkoutItemsFromExercise(todayPlanItems, libId, patch);
+  }
+  if (draftItemsByDay && typeof draftItemsByDay === "object") {
+    Object.values(draftItemsByDay).forEach((list) => {
+      if (!Array.isArray(list) || visited.has(list)) return;
+      visited.add(list);
+      total += patchWorkoutItemsFromExercise(list, libId, patch);
+    });
+  }
+  return total;
+}

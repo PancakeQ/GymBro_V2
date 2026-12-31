@@ -3,13 +3,17 @@ import { STORAGE_KEYS, safeSaveStorage } from "../core/storage.js";
 import {
   calcExerciseVolume,
   calcLoggedItemVolume,
+  computeWeeklySetsStats,
   escapeHtml,
   extractRoutineDesc,
   formatSetRowsSummary,
+  formatSignedWeight,
   getBaseExerciseName,
   getLoggedItemBestMetrics,
   inferItemPart,
-  isDateInPeriod
+  isDateInPeriod,
+  isoDateToDayNumber,
+  toKg
 } from "../core/metrics.js";
 import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal } from "../ui/modal.js";
@@ -17,12 +21,16 @@ import { bindLongPress } from "../ui/gestures.js";
 import { iconHtml } from "../ui/icons.js";
 import { getChartThemeColors } from "../ui/theme.js";
 import { updateSlidingThumb } from "../ui/animations.js";
+import { buildProportionalDateXAxis } from "../ui/chartScale.js";
 
 let strengthChartInstance = null;
 let volumeChartInstance = null;
+let weeklySetsChartInstance = null;
 
-let activeRecordPage = 0; // 0: strength charts, 1: history
+let activeRecordPage = 0; // 0: strength charts, 1: weekly sets, 2: history
 let activeStrengthPart = "all";
+let activeVolumeExPart = "all";
+let activeSetsPart = "all";
 let activeStrengthPeriod = "all";
 let activeGranularity = "day"; // "day" | "week" | "month"
 let customStartDate = "";
@@ -33,7 +41,7 @@ let historyDraft = null;
 
 export function initRecordsModule(ctx) {
   const { state, getAllExercises, onLogsChanged, onDataChanged } = ctx;
-  const RECORD_PAGE_IDS = ["record-page-strength", "record-page-history"];
+  const RECORD_PAGE_IDS = ["record-page-strength", "record-page-sets", "record-page-history"];
 
   function syncRecordsViewportHeight() {
     const vp = document.getElementById("records-swipe-viewport");
@@ -58,31 +66,46 @@ export function initRecordsModule(ctx) {
     const c2d = canvas.getContext("2d");
     const theme = getChartThemeColors();
 
-    const loggedNames = [];
-    const seen = new Set();
+    const exStatsMap = new Map();
     chronoLogs.forEach((log) => {
       if (!isDateInPeriod(log.date, activeStrengthPeriod, customStartDate, customEndDate)) return;
       (log.items || []).forEach((it) => {
         const part = inferItemPart(it);
-        if (activeStrengthPart !== "all" && part !== activeStrengthPart) return;
+        if (activeVolumeExPart !== "all" && part !== activeVolumeExPart) return;
         const baseName = getBaseExerciseName(it);
-        if (baseName && !seen.has(baseName)) {
-          seen.add(baseName);
-          loggedNames.push(baseName);
+        if (!baseName) return;
+        const m = getLoggedItemBestMetrics(it, state.bodyLogs, log.date || "");
+        const prev = exStatsMap.get(baseName);
+        if (!prev) {
+          exStatsMap.set(baseName, { name: baseName, maxWeightKg: m.maxWeightKg, appearances: 1 });
+        } else {
+          if (m.maxWeightKg > prev.maxWeightKg) prev.maxWeightKg = m.maxWeightKg;
+          prev.appearances += 1;
         }
       });
     });
 
-    if (!loggedNames.length && typeof getAllExercises === "function") {
+    if (!exStatsMap.size && typeof getAllExercises === "function") {
       getAllExercises().forEach((ex) => {
-        if (activeStrengthPart !== "all" && ex.cat !== activeStrengthPart) return;
+        if (activeVolumeExPart !== "all" && ex.cat !== activeVolumeExPart) return;
         const baseName = getBaseExerciseName(ex);
-        if (baseName && !seen.has(baseName)) {
-          seen.add(baseName);
-          loggedNames.push(baseName);
+        if (baseName && !exStatsMap.has(baseName)) {
+          exStatsMap.set(baseName, {
+            name: baseName,
+            maxWeightKg: toKg(ex.weight, ex.unit || "kg"),
+            appearances: 0
+          });
         }
       });
     }
+
+    const loggedNames = Array.from(exStatsMap.values())
+      .sort((a, b) => {
+        if (b.maxWeightKg !== a.maxWeightKg) return b.maxWeightKg - a.maxWeightKg;
+        if (b.appearances !== a.appearances) return b.appearances - a.appearances;
+        return a.name.localeCompare(b.name, "zh-Hant");
+      })
+      .map((x) => x.name);
 
     if (!loggedNames.length) {
       sel.innerHTML = `<option value="">尚無動作項目</option>`;
@@ -108,6 +131,7 @@ export function initRecordsModule(ctx) {
         let dayMaxWeightKg = 0;
         let dayMaxWeightRaw = 0;
         let dayUnit = "kg";
+        let dayIsBwLoad = false;
         let dayBest1RMKg = 0;
         const summaries = [];
         let matched = false;
@@ -115,9 +139,10 @@ export function initRecordsModule(ctx) {
         (log.items || []).forEach((it) => {
           if (getBaseExerciseName(it) !== activeVolumeExercise) return;
           matched = true;
-          dayVol += calcLoggedItemVolume(it).kgVol;
-          const m = getLoggedItemBestMetrics(it);
-          if (m.maxWeightKg > dayMaxWeightKg) {
+          dayVol += calcLoggedItemVolume(it, state.bodyLogs, log.date || "").kgVol;
+          const m = getLoggedItemBestMetrics(it, state.bodyLogs, log.date || "");
+          if (m.isBodyweightLoad) dayIsBwLoad = true;
+          if (m.maxWeightKg > dayMaxWeightKg || (summaries.length === 0 && dayMaxWeightKg === 0)) {
             dayMaxWeightKg = m.maxWeightKg;
             dayMaxWeightRaw = m.maxWeightRaw;
             dayUnit = m.unit;
@@ -135,6 +160,7 @@ export function initRecordsModule(ctx) {
             maxWeightKg: useNewMax ? dayMaxWeightKg : prev.maxWeightKg,
             maxWeightRaw: useNewMax ? dayMaxWeightRaw : prev.maxWeightRaw,
             unit: useNewMax ? dayUnit : prev.unit,
+            isBodyweightLoad: dayIsBwLoad || Boolean(prev?.isBodyweightLoad),
             best1RMKg: Math.max(prev ? prev.best1RMKg : 0, dayBest1RMKg),
             summaries: prev ? [...prev.summaries, ...summaries] : summaries
           };
@@ -145,6 +171,7 @@ export function initRecordsModule(ctx) {
               kg: entry.maxWeightKg,
               raw: entry.maxWeightRaw,
               unit: entry.unit,
+              isBodyweightLoad: entry.isBodyweightLoad,
               date: log.date
             };
           }
@@ -155,16 +182,22 @@ export function initRecordsModule(ctx) {
     }
 
     const sortedDates = Array.from(dateMap.keys()).sort();
-    const vLabels = sortedDates.length ? sortedDates.map((d) => d.slice(5)) : ["尚無紀錄"];
-    const vDetails = sortedDates.map((d) => dateMap.get(d));
-    const vData = sortedDates.length ? vDetails.map((d) => d.vol) : [0];
+    const vPoints = [];
+    sortedDates.forEach((d) => {
+      const dayNum = isoDateToDayNumber(d);
+      if (dayNum === null) return;
+      const entry = dateMap.get(d);
+      vPoints.push({ x: dayNum, y: entry.vol, date: d, details: entry });
+    });
 
     const maxWEl = document.getElementById("ex-kpi-max-weight");
     const maxWDateEl = document.getElementById("ex-kpi-max-weight-date");
     const best1RMEl = document.getElementById("ex-kpi-best-1rm");
     const peakVolEl = document.getElementById("ex-kpi-peak-vol");
     if (maxWEl) {
-      maxWEl.textContent = periodMaxWeight ? `${periodMaxWeight.raw} ${periodMaxWeight.unit}` : "--";
+      maxWEl.textContent = periodMaxWeight
+        ? `${formatSignedWeight(periodMaxWeight.raw, periodMaxWeight.isBodyweightLoad)} ${periodMaxWeight.unit}`
+        : "--";
     }
     if (maxWDateEl) {
       maxWDateEl.textContent = periodMaxWeight ? periodMaxWeight.date : "尚無紀錄";
@@ -176,26 +209,38 @@ export function initRecordsModule(ctx) {
       peakVolEl.textContent = periodPeakVol > 0 ? `${periodPeakVol.toLocaleString()} kg` : "--";
     }
 
+    const gradient = c2d.createLinearGradient(0, 0, 0, 220);
+    gradient.addColorStop(0, `${theme.s1}38`);
+    gradient.addColorStop(1, `${theme.s1}00`);
+
     if (volumeChartInstance) volumeChartInstance.destroy();
     volumeChartInstance = new Chart(c2d, {
-      type: "bar",
+      type: "line",
       data: {
-        labels: vLabels,
         datasets: [
           {
             label: activeVolumeExercise || "單項動作",
-            data: vData,
-            backgroundColor: theme.s1,
-            pointStyle: "circle",
-            borderRadius: 10,
-            maxBarThickness: 30
+            data: vPoints,
+            borderColor: theme.s1,
+            backgroundColor: gradient,
+            pointBackgroundColor: theme.s1,
+            fill: true,
+            borderWidth: 2.2,
+            cubicInterpolationMode: "monotone",
+            tension: 0.25,
+            pointRadius: vPoints.length <= 20 ? 3.5 : 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: theme.s1,
+            pointHoverBorderColor: theme.ink,
+            pointHoverBorderWidth: 2,
+            pointHitRadius: 22
           }
         ]
       },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode: "nearest", axis: "x", intersect: false },
         events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
@@ -216,12 +261,13 @@ export function initRecordsModule(ctx) {
             borderColor: theme.border,
             borderWidth: 1,
             callbacks: {
+              title: (items) => items?.[0]?.raw?.date || "",
               label: (ctxTip) => `訓練容量：${Number(ctxTip.parsed.y || 0).toLocaleString()} kg`,
               afterBody: (items) => {
-                const idx = items?.[0]?.dataIndex;
-                const d = typeof idx === "number" ? vDetails[idx] : null;
+                const d = items?.[0]?.raw?.details;
                 if (!d) return [];
-                const lines = [`當日最高重量：${d.maxWeightRaw} ${d.unit}`];
+                const wDisp = formatSignedWeight(d.maxWeightRaw, d.isBodyweightLoad);
+                const lines = [`當日最高重量：${wDisp} ${d.unit}`];
                 if (d.best1RMKg > 0) lines.push(`當日估算 1RM：${d.best1RMKg} kg`);
                 d.summaries.slice(0, 2).forEach((s) => lines.push(`明細：${s}`));
                 return lines;
@@ -230,7 +276,11 @@ export function initRecordsModule(ctx) {
           }
         },
         scales: {
-          x: { ticks: { color: theme.tick, font: { size: 11 } }, grid: { color: theme.grid } },
+          x: buildProportionalDateXAxis({
+            dayNumbers: vPoints.map((p) => p.x),
+            theme,
+            granularity: "day"
+          }),
           y: {
             beginAtZero: true,
             ticks: { color: theme.tick, font: { size: 11 }, maxTicksLimit: 5 },
@@ -291,7 +341,7 @@ export function initRecordsModule(ctx) {
       (log.items || []).forEach((it) => {
         const part = inferItemPart(it);
         if (!targetParts.includes(part)) return;
-        const vol = calcLoggedItemVolume(it).kgVol;
+        const vol = calcLoggedItemVolume(it, state.bodyLogs, log.date || "").kgVol;
         if (vol <= 0) return;
         if (!bucketPartVol.has(bKey)) bucketPartVol.set(bKey, {});
         const entry = bucketPartVol.get(bKey);
@@ -300,26 +350,31 @@ export function initRecordsModule(ctx) {
     });
 
     const sortedBuckets = Array.from(bucketPartVol.keys()).sort();
-    const labels = sortedBuckets.length ? sortedBuckets.map((k) => formatBucketLabel(k, activeGranularity)) : ["尚無紀錄"];
-    const datasets = targetParts.map((part) => ({
-      label: part,
-      data: sortedBuckets.length
-        ? sortedBuckets.map((k) => {
-            const v = bucketPartVol.get(k)[part];
-            return v > 0 ? v : null;
-          })
-        : [null],
-      borderColor: PART_COLORS[part] || theme.s1,
-      backgroundColor: PART_COLORS[part] || theme.s1,
-      borderWidth: 2,
-      tension: 0.28,
-      spanGaps: true,
-      pointRadius: sortedBuckets.length === 1 ? 4 : 0,
-      pointHoverRadius: 6,
-      pointHoverBorderColor: theme.ink,
-      pointHoverBorderWidth: 2,
-      pointHitRadius: 20
-    }));
+    const bucketDayNums = sortedBuckets.map((k) => isoDateToDayNumber(k)).filter((n) => n !== null);
+    const datasets = targetParts.map((part) => {
+      const pts = [];
+      sortedBuckets.forEach((k) => {
+        const v = bucketPartVol.get(k)[part];
+        const dayNum = isoDateToDayNumber(k);
+        if (v > 0 && dayNum !== null) {
+          pts.push({ x: dayNum, y: v, bucketKey: k });
+        }
+      });
+      return {
+        label: part,
+        data: pts,
+        borderColor: PART_COLORS[part] || theme.s1,
+        backgroundColor: PART_COLORS[part] || theme.s1,
+        borderWidth: 2,
+        cubicInterpolationMode: "monotone",
+        tension: 0.25,
+        pointRadius: pts.length <= 12 ? 3 : 0,
+        pointHoverRadius: 6,
+        pointHoverBorderColor: theme.ink,
+        pointHoverBorderWidth: 2,
+        pointHitRadius: 20
+      };
+    });
 
     const bucketTotals = sortedBuckets
       .map((k) => {
@@ -383,11 +438,11 @@ export function initRecordsModule(ctx) {
     if (strengthChartInstance) strengthChartInstance.destroy();
     strengthChartInstance = new Chart(c2d, {
       type: "line",
-      data: { labels, datasets },
+      data: { datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode: "nearest", axis: "x", intersect: false },
         events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
@@ -408,12 +463,20 @@ export function initRecordsModule(ctx) {
             borderColor: theme.border,
             borderWidth: 1,
             callbacks: {
+              title: (items) => {
+                const bk = items?.[0]?.raw?.bucketKey;
+                return bk ? formatBucketLabel(bk, activeGranularity) : "";
+              },
               label: (ctxTip) => `${ctxTip.dataset.label}：${Number(ctxTip.parsed.y || 0).toLocaleString()} kg`
             }
           }
         },
         scales: {
-          x: { ticks: { color: theme.tick, font: { size: 11 } }, grid: { color: theme.grid } },
+          x: buildProportionalDateXAxis({
+            dayNumbers: bucketDayNums,
+            theme,
+            granularity: activeGranularity
+          }),
           y: {
             beginAtZero: true,
             ticks: { color: theme.tick, font: { size: 11 }, maxTicksLimit: 5 },
@@ -425,6 +488,130 @@ export function initRecordsModule(ctx) {
     });
 
     renderVolumeExerciseChart(chronoLogs);
+    renderWeeklySets();
+  }
+
+  function renderWeeklySets() {
+    const stats = computeWeeklySetsStats(state.workoutLogs, activeStrengthPeriod, customStartDate, customEndDate);
+    const rangeEl = document.getElementById("sets-this-week-range");
+    if (rangeEl) rangeEl.textContent = `${stats.thisWeekStart.slice(5)} ~ ${stats.thisWeekEnd.slice(5)}`;
+    const kpiThis = document.getElementById("sets-kpi-this-week");
+    const kpiAvg = document.getElementById("sets-kpi-avg-week");
+    const kpiPeak = document.getElementById("sets-kpi-peak-week");
+    if (kpiThis) kpiThis.textContent = `${stats.thisWeekTotal} 組`;
+    if (kpiAvg) kpiAvg.textContent = stats.weeks.length ? `${stats.avgWeeklySets} 組` : "--";
+    if (kpiPeak) kpiPeak.textContent = stats.peakWeeklySets > 0 ? `${stats.peakWeeklySets} 組` : "--";
+
+    const breakdownEl = document.getElementById("sets-this-week-breakdown");
+    if (breakdownEl) {
+      const displayParts = ["下肢", "胸", "背", "肩", "手臂", "核心"];
+      if ((stats.thisWeekByPart["其他"] || 0) > 0) displayParts.push("其他");
+      const maxPartSets = Math.max(1, ...displayParts.map((p) => stats.thisWeekByPart[p] || 0));
+      breakdownEl.innerHTML = displayParts
+        .map((part) => {
+          const count = stats.thisWeekByPart[part] || 0;
+          const pct = Math.round((count / maxPartSets) * 100);
+          return `
+            <div class="flex items-center gap-2.5 text-xs tabular-nums">
+              <span class="w-9 text-muted font-medium shrink-0">${escapeHtml(part)}</span>
+              <div class="flex-1 h-2 bg-elevated rounded-full overflow-hidden">
+                <div class="h-full rounded-full ${count > 0 ? "bg-accent" : "bg-transparent"} transition-[width] duration-300" style="width: ${pct}%;"></div>
+              </div>
+              <span class="w-10 text-right font-bold ${count > 0 ? "text-ink" : "text-muted"}">${count} 組</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    const canvas = document.getElementById("weeklySetsChart");
+    if (!canvas) return;
+    const c2d = canvas.getContext("2d");
+    const theme = getChartThemeColors();
+
+    const pts = [];
+    stats.weeks.forEach((w) => {
+      const dayNum = isoDateToDayNumber(w.weekStart);
+      if (dayNum === null) return;
+      const val = activeSetsPart === "all" ? w.totalSets : (w.byPart[activeSetsPart] || 0);
+      pts.push({ x: dayNum, y: val, weekStart: w.weekStart });
+    });
+
+    const gradient = c2d.createLinearGradient(0, 0, 0, 220);
+    gradient.addColorStop(0, `${theme.s2}38`);
+    gradient.addColorStop(1, `${theme.s2}00`);
+
+    if (weeklySetsChartInstance) weeklySetsChartInstance.destroy();
+    weeklySetsChartInstance = new Chart(c2d, {
+      type: "line",
+      data: {
+        datasets: [
+          {
+            label: activeSetsPart === "all" ? "每週總組數" : `${activeSetsPart} 每週組數`,
+            data: pts,
+            borderColor: theme.s2,
+            backgroundColor: gradient,
+            pointBackgroundColor: theme.s2,
+            fill: true,
+            borderWidth: 2.2,
+            cubicInterpolationMode: "monotone",
+            tension: 0.25,
+            pointRadius: pts.length <= 16 ? 3.5 : 0,
+            pointHoverRadius: 6,
+            pointHoverBackgroundColor: theme.s2,
+            pointHoverBorderColor: theme.ink,
+            pointHoverBorderWidth: 2,
+            pointHitRadius: 22
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "nearest", axis: "x", intersect: false },
+        events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
+        plugins: {
+          legend: {
+            labels: {
+              color: theme.legend,
+              usePointStyle: true,
+              pointStyle: "circle",
+              boxWidth: 6,
+              boxHeight: 6,
+              padding: 12,
+              font: { size: 12, weight: "600" }
+            }
+          },
+          tooltip: {
+            backgroundColor: theme.tooltipBg,
+            titleColor: theme.ink,
+            bodyColor: theme.ink,
+            borderColor: theme.border,
+            borderWidth: 1,
+            callbacks: {
+              title: (items) => {
+                const ws = items?.[0]?.raw?.weekStart;
+                return ws ? `${ws} 週` : "";
+              },
+              label: (ctxTip) => `完成組數：${ctxTip.parsed.y} 組`
+            }
+          }
+        },
+        scales: {
+          x: buildProportionalDateXAxis({
+            dayNumbers: pts.map((p) => p.x),
+            theme,
+            granularity: "week"
+          }),
+          y: {
+            beginAtZero: true,
+            ticks: { color: theme.tick, font: { size: 11 }, maxTicksLimit: 5, precision: 0 },
+            grid: { color: theme.grid },
+            title: { display: true, text: "組", color: theme.tick, font: { size: 11 } }
+          }
+        }
+      }
+    });
   }
 
   function formatHistoryTitleHtml(log) {
@@ -495,7 +682,7 @@ export function initRecordsModule(ctx) {
 
     container.innerHTML = filteredLogs
       .map((log) => {
-        const sessionVol = (log.items || []).reduce((sum, it) => sum + calcLoggedItemVolume(it).kgVol, 0);
+        const sessionVol = (log.items || []).reduce((sum, it) => sum + calcLoggedItemVolume(it, state.bodyLogs, log.date || "").kgVol, 0);
         const isLatest = log.id === latestLogId;
         const isEdit = editingHistoryId === log.id && historyDraft;
 
@@ -708,7 +895,7 @@ export function initRecordsModule(ctx) {
             const unit = it.unit || "kg";
             const weight = parseFloat(it.weight) || 0;
             const v = Array.isArray(it.setRows) && it.setRows.length
-              ? calcLoggedItemVolume(it)
+              ? calcLoggedItemVolume(it, state.bodyLogs, historyDraft.date || "")
               : calcExerciseVolume(weight, repsRaw, sets, unit);
             return {
               ...it,
@@ -762,7 +949,7 @@ export function initRecordsModule(ctx) {
   }
 
   function setRecordPage(pageIdx) {
-    activeRecordPage = Math.max(0, Math.min(1, pageIdx));
+    activeRecordPage = Math.max(0, Math.min(2, pageIdx));
     const track = document.getElementById("records-track");
     if (track) track.style.transform = `translateX(-${activeRecordPage * 100}%)`;
 
@@ -773,17 +960,18 @@ export function initRecordsModule(ctx) {
           : "w-1.5 h-1.5 rounded-full bg-border-strong transition-[width,background-color]";
     });
 
-    updateSlidingThumb(document.getElementById("rec-seg-tabs"), activeRecordPage, 2);
+    updateSlidingThumb(document.getElementById("rec-seg-tabs"), activeRecordPage, 3);
     document.querySelectorAll("#rec-seg-tabs [data-rec-tab]").forEach((b, idx) => {
       const isActive = idx === activeRecordPage;
       b.setAttribute("aria-selected", isActive ? "true" : "false");
       b.className = isActive
-        ? "rec-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-bold text-accent-ink transition-colors"
-        : "rec-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors";
+        ? "rec-seg-btn relative z-10 min-h-[38px] px-2.5 py-1 rounded-full text-sm font-bold text-accent-ink transition-colors whitespace-nowrap"
+        : "rec-seg-btn relative z-10 min-h-[38px] px-2.5 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors whitespace-nowrap";
     });
 
     if (activeRecordPage === 0) renderCharts();
-    if (activeRecordPage === 1) renderHistory(document.getElementById("history-search")?.value || "");
+    if (activeRecordPage === 1) renderWeeklySets();
+    if (activeRecordPage === 2) renderHistory(document.getElementById("history-search")?.value || "");
     requestAnimationFrame(syncRecordsViewportHeight);
   }
 
@@ -836,9 +1024,38 @@ export function initRecordsModule(ctx) {
 
   function refreshAllForPeriod() {
     renderCharts();
+    renderWeeklySets();
     renderHistory(document.getElementById("history-search")?.value || "");
     requestAnimationFrame(syncRecordsViewportHeight);
   }
+
+  document.querySelectorAll(".vol-part-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeVolumeExPart = btn.dataset.volPart || "all";
+      activeVolumeExercise = "";
+      document.querySelectorAll(".vol-part-btn").forEach((b) => {
+        const on = b.dataset.volPart === activeVolumeExPart;
+        b.className = on
+          ? "vol-part-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0"
+          : "vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0";
+      });
+      const chronoLogs = [...state.workoutLogs].sort((a, b) => a.date.localeCompare(b.date));
+      renderVolumeExerciseChart(chronoLogs);
+    });
+  });
+
+  document.querySelectorAll(".sets-part-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeSetsPart = btn.dataset.setsPart || "all";
+      document.querySelectorAll(".sets-part-btn").forEach((b) => {
+        const on = b.dataset.setsPart === activeSetsPart;
+        b.className = on
+          ? "sets-part-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0"
+          : "sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0";
+      });
+      renderWeeklySets();
+    });
+  });
 
   document.querySelectorAll(".period-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -893,6 +1110,7 @@ export function initRecordsModule(ctx) {
     setRecordPage,
     getActiveRecordPage: () => activeRecordPage,
     renderCharts,
+    renderWeeklySets,
     renderHistory
   };
 }

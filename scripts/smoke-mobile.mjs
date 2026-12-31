@@ -287,11 +287,75 @@ try {
     throw new Error(`Expected F13 #1 unlock hint toast, got ${JSON.stringify(toastState)}`);
   }
 
+  // Test 2: Long-press unlock + immediate synthetic click must stay unlocked
+  await evalJs(`(() => {
+    const row = document.querySelector('.today-ex-card[data-collapsed="false"] .set-row-item[data-row-locked="true"]');
+    if (!row) return;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 2, button: 0, clientX: 80, clientY: 220 }));
+  })()`);
+  await sleep(460);
+  await evalJs(`(() => {
+    const row = document.querySelector('.today-ex-card[data-collapsed="false"] .set-row-item');
+    const btn = row?.querySelector(".today-set-done-btn");
+    if (btn) btn.click();
+  })()`);
+  await sleep(120);
+  const afterUnlockState = await evalJs(`document.querySelector('.today-ex-card[data-collapsed="false"] .set-row-item')?.dataset.rowLocked`);
+  if (afterUnlockState !== "false") {
+    throw new Error(`Expected set to remain unlocked after long-press + immediate click, got rowLocked=${afterUnlockState}`);
+  }
+
+  // Re-check set, then edit exercise in Settings -> Exercise Library Manager and confirm checkmark survives
+  await evalJs(`(() => {
+    const btn = document.querySelector('.today-ex-card[data-collapsed="false"] .today-set-done-btn');
+    if (btn) {
+      btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 3, button: 0, clientX: 200, clientY: 220 }));
+      btn.click();
+    }
+  })()`);
+  await sleep(150);
+  await evalJs(`document.getElementById("open-settings-btn")?.click()`);
+  await sleep(120);
+  await evalJs(`document.getElementById("open-exercise-manager-btn")?.click()`);
+  await sleep(150);
+  await evalJs(`document.querySelector(".ex-mgr-edit-btn")?.click()`);
+  await sleep(120);
+  await evalJs(`document.getElementById("ex-mgr-save-btn")?.click()`);
+  await sleep(150);
+  await evalJs(`document.getElementById("ex-mgr-close-btn")?.click()`);
+  await sleep(120);
+  await evalJs(`document.querySelector('.mob-tab-btn[data-mob-tab="today"]')?.click()`);
+  await sleep(150);
+  const survivedLock = await evalJs(`document.querySelector('.today-ex-card[data-collapsed="false"] .set-row-item')?.dataset.rowLocked`);
+  if (survivedLock !== "true") {
+    throw new Error(`Expected completed checkmark to survive Exercise Manager edit, got rowLocked=${survivedLock}`);
+  }
+
+  // Test 3-tab Records page zero overflow at 320px & 390px
+  for (const width of [320, 390]) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height: width === 320 ? 568 : 844,
+      deviceScaleFactor: 2,
+      mobile: true
+    });
+    await evalJs(`document.querySelector('.mob-tab-btn[data-mob-tab="records"]')?.click()`);
+    await sleep(120);
+    for (const tabIdx of [0, 1, 2]) {
+      await evalJs(`document.querySelector('#rec-seg-tabs [data-rec-tab="${tabIdx}"]')?.click()`);
+      await sleep(150);
+      const ov = await evalJs(`({ scrollW: document.documentElement.scrollWidth, innerW: window.innerWidth })`);
+      if (ov.scrollW > ov.innerW + 1) {
+        throw new Error(`Horizontal overflow on records tab ${tabIdx} at ${width}px: scrollWidth=${ov.scrollW} > innerWidth=${ov.innerW}`);
+      }
+    }
+  }
+
   if (cdp.errors.length > 0) {
     throw new Error(`Browser errors detected:\n${cdp.errors.join("\n")}`);
   }
 
-  console.log("[smoke:mobile] PASSED (320px & 390px, all 5 tabs zero overflow, expand/add-set/check-off/rest-bar/unlock-hint verified, 0 browser errors).");
+  console.log("[smoke:mobile] PASSED (320px & 390px, all tabs & 3-tab records zero overflow, long-press unlock, exercise-edit checkmark survival verified, 0 browser errors).");
 } catch (err) {
   exitCode = 1;
   console.error("[smoke:mobile] FAILED:", err);

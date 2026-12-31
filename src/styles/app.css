@@ -465,6 +465,10 @@ button:not(:disabled):active {
   max-height: 80px;
   transition: max-height 240ms ease, opacity 200ms ease, transform 200ms ease, padding 240ms ease, margin 240ms ease;
 }
+.set-row-item.row-unlock-holding {
+  transform: scale(0.985);
+  opacity: 0.85;
+}
 .set-row-leaving {
   max-height: 0 !important;
   opacity: 0 !important;

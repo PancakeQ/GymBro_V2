@@ -25,7 +25,8 @@ export const STORAGE_KEYS = {
 export const DEFAULT_WEIGHT_RANGES = {
   small: { minKg: 0, maxKg: 30 },
   medium: { minKg: 0, maxKg: 80 },
-  large: { minKg: 0, maxKg: 180 }
+  large: { minKg: 0, maxKg: 180 },
+  bodyweight: { minKg: -60, maxKg: 60 }
 };
 
 export const DEFAULT_PREFS = {
@@ -96,6 +97,15 @@ export function sanitizeWeightRanges(raw) {
     maxKg = Math.min(500, Math.max(minKg + 1, Math.round(maxKg * 10) / 10));
     out[tier] = { minKg, maxKg };
   });
+  const bwDef = DEFAULT_WEIGHT_RANGES.bodyweight;
+  const bwSrc = (raw && raw.bodyweight) || {};
+  let bwMin = parseFloat(bwSrc.minKg);
+  let bwMax = parseFloat(bwSrc.maxKg);
+  if (!Number.isFinite(bwMin)) bwMin = bwDef.minKg;
+  bwMin = Math.max(-150, Math.min(0, Math.round(bwMin * 10) / 10));
+  if (!Number.isFinite(bwMax) || bwMax < Math.max(10, bwMin + 10)) bwMax = Math.max(bwMin + 10, bwDef.maxKg);
+  bwMax = Math.min(200, Math.max(Math.max(10, bwMin + 10), Math.round(bwMax * 10) / 10));
+  out.bodyweight = { minKg: bwMin, maxKg: bwMax };
   return out;
 }
 

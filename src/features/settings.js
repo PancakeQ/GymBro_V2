@@ -1,5 +1,5 @@
 import { ROUTINE_PRESET_PACKS } from "../data/routines.js";
-import { EQUIPMENT_OPTIONS, formatEquipmentLabel, parseEquipmentState } from "../data/exercises.js";
+import { EQUIPMENT_OPTIONS, formatEquipmentLabel, isBodyweightLoadItem, parseEquipmentState } from "../data/exercises.js";
 import {
   DEFAULT_WEIGHT_RANGES,
   STORAGE_KEYS,
@@ -63,7 +63,16 @@ const THEME_SWATCH_STYLES = {
 };
 
 export function initSettingsModule(ctx) {
-  const { state, onThemeApplied, onProfileOrUnitChanged, onRoutinesChanged, onFullReload } = ctx;
+  const {
+    state,
+    onThemeApplied,
+    onProfileOrUnitChanged,
+    onRoutinesChanged,
+    onExerciseUpdated,
+    onExercisesOrRangesChanged,
+    hasActiveWorkoutProgress,
+    onFullReload
+  } = ctx;
   let pendingImportPayload = null;
 
   function renderThemePicker() {
@@ -134,18 +143,20 @@ export function initSettingsModule(ctx) {
     if (nEl) nEl.value = state.prefs.restNotify || "on";
     if (holdEl) holdEl.value = String(state.prefs.holdMs || 400);
 
-    ["small", "medium", "large"].forEach((tier) => {
+    ["small", "medium", "large", "bodyweight"].forEach((tier) => {
       const minEl = document.getElementById(`range-${tier}-min`);
       const maxEl = document.getElementById(`range-${tier}-max`);
-      if (minEl) minEl.value = String(state.prefs.weightRanges[tier].minKg);
-      if (maxEl) maxEl.value = String(state.prefs.weightRanges[tier].maxKg);
+      const r = state.prefs.weightRanges[tier];
+      if (minEl && r) minEl.value = String(r.minKg);
+      if (maxEl && r) maxEl.value = String(r.maxKg);
     });
     const sumEl = document.getElementById("settings-ranges-summary");
     if (sumEl) {
       const s = state.prefs.weightRanges.small;
       const m = state.prefs.weightRanges.medium;
       const l = state.prefs.weightRanges.large;
-      sumEl.textContent = `小 ${s.minKg}–${s.maxKg} · 中 ${m.minKg}–${m.maxKg} · 大 ${l.minKg}–${l.maxKg} kg`;
+      const bw = state.prefs.weightRanges.bodyweight || { minKg: -60, maxKg: 60 };
+      sumEl.textContent = `小 ${s.minKg}–${s.maxKg} · 中 ${m.minKg}–${m.maxKg} · 大 ${l.minKg}–${l.maxKg} · 徒手 ${bw.minKg}–+${bw.maxKg} kg`;
     }
   }
 
@@ -211,9 +222,12 @@ export function initSettingsModule(ctx) {
             }
           });
         };
+        const warnText = hasActiveWorkoutProgress?.()
+          ? " ⚠️ 目前訓練分頁尚有進行中的組別紀錄，套用新課表將會清空今日暫存進度。"
+          : "";
         openConfirmDeleteModal(
           `套用「${pack.name}」？`,
-          `將覆蓋目前的 ${state.routines.length} 組課表設定（套用後可於 4 秒內復原）。`,
+          `將覆蓋目前的 ${state.routines.length} 組課表設定（套用後可於 4 秒內復原）。${warnText}`,
           applyPack
         );
       });
@@ -288,12 +302,16 @@ export function initSettingsModule(ctx) {
         large: {
           minKg: parseFloat(document.getElementById("range-large-min")?.value),
           maxKg: parseFloat(document.getElementById("range-large-max")?.value)
+        },
+        bodyweight: {
+          minKg: parseFloat(document.getElementById("range-bodyweight-min")?.value),
+          maxKg: parseFloat(document.getElementById("range-bodyweight-max")?.value)
         }
       };
       state.prefs.weightRanges = sanitizeWeightRanges(next);
       savePrefs(state.prefs);
       syncSettingsInputs();
-      onRoutinesChanged?.();
+      (onExercisesOrRangesChanged || onRoutinesChanged)?.();
     });
   });
 
@@ -301,7 +319,7 @@ export function initSettingsModule(ctx) {
     state.prefs.weightRanges = sanitizeWeightRanges(DEFAULT_WEIGHT_RANGES);
     savePrefs(state.prefs);
     syncSettingsInputs();
-    onRoutinesChanged?.();
+    (onExercisesOrRangesChanged || onRoutinesChanged)?.();
   });
 
   // Export JSON v2.0
@@ -955,7 +973,7 @@ export function initSettingsModule(ctx) {
                     safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
                     renderExList();
                     updateBackupStats();
-                    onRoutinesChanged?.();
+                    (onExercisesOrRangesChanged || onRoutinesChanged)?.();
                   }
                 });
               } else {
@@ -969,13 +987,13 @@ export function initSettingsModule(ctx) {
                     safeSaveStorage(STORAGE_KEYS.hiddenExercises, state.hiddenExercises);
                     renderExList();
                     updateBackupStats();
-                    onRoutinesChanged?.();
+                    (onExercisesOrRangesChanged || onRoutinesChanged)?.();
                   }
                 });
               }
               renderExList();
               updateBackupStats();
-              onRoutinesChanged?.();
+              (onExercisesOrRangesChanged || onRoutinesChanged)?.();
             }
           );
         });
@@ -1023,30 +1041,35 @@ export function initSettingsModule(ctx) {
       const code = codeInp ? codeInp.value.trim().replace(/^機[台臺]\s*[-－—]?\s*/, "") : "";
       const equip = rawEquip === "機台" && code ? `機台-${code}` : rawEquip;
       const customEquip = rawEquip === "機台" ? code : "";
+      const cat = catSel?.value || "胸";
+      const parsedW = parseFloat(weightInp?.value);
+      const isBw = isBodyweightLoadItem({ name, cat, equip, customEquip });
+      const weight = Number.isFinite(parsedW) ? (isBw ? parsedW : Math.max(0, parsedW)) : 0;
       const payload = {
         name,
-        cat: catSel?.value || "胸",
+        cat,
         equip,
         customEquip,
-        weight: Math.max(0, parseFloat(weightInp?.value) || 0),
+        weight,
         unit: unitSel?.value === "lbs" ? "lbs" : "kg",
         reps: (repsInp?.value || "").trim() || "12",
         sets: Math.max(1, Math.min(12, parseInt(setsInp?.value, 10) || 4)),
         weightTier: tierSel?.value || "medium"
       };
 
-      if (editingExId) {
-        const customIdx = state.customExercises.findIndex((x) => x.id === editingExId);
+      const editedId = editingExId;
+      if (editedId) {
+        const customIdx = state.customExercises.findIndex((x) => x.id === editedId);
         if (customIdx >= 0) {
           state.customExercises[customIdx] = { ...state.customExercises[customIdx], ...payload };
           safeSaveStorage(STORAGE_KEYS.customExercises, state.customExercises);
         } else {
-          state.exerciseOverrides[editingExId] = payload;
+          state.exerciseOverrides[editedId] = payload;
           safeSaveStorage(STORAGE_KEYS.exerciseOverrides, state.exerciseOverrides);
         }
         (state.routines || []).forEach((r) => {
           (r.cards || []).forEach((c) => {
-            if (c.libId === editingExId) {
+            if (c.libId === editedId) {
               c.name = payload.name;
               c.cat = payload.cat;
               c.equip = payload.equip;
@@ -1069,7 +1092,11 @@ export function initSettingsModule(ctx) {
       form?.classList.add("hidden");
       renderExList();
       updateBackupStats();
-      onRoutinesChanged?.();
+      if (editedId && onExerciseUpdated) {
+        onExerciseUpdated(editedId, payload);
+      } else {
+        (onExercisesOrRangesChanged || onRoutinesChanged)?.();
+      }
     });
 
     searchInp?.addEventListener("input", renderExList);

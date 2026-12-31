@@ -30,7 +30,8 @@ test("sanitizeWeightRanges clamps invalid, negative, and inverted ranges", () =>
   const out = sanitizeWeightRanges({
     small: { minKg: -5, maxKg: 10 },
     medium: { minKg: 40, maxKg: 20 },
-    large: { minKg: 999, maxKg: 999 }
+    large: { minKg: 999, maxKg: 999 },
+    bodyweight: { minKg: -25, maxKg: 40 }
   });
   assert.equal(out.small.minKg, 0);
   assert.equal(out.small.maxKg, 10);
@@ -38,6 +39,12 @@ test("sanitizeWeightRanges clamps invalid, negative, and inverted ranges", () =>
   assert.equal(out.medium.maxKg, 80);
   assert.equal(out.large.minKg, 490);
   assert.equal(out.large.maxKg, 500);
+  assert.equal(out.bodyweight.minKg, -25);
+  assert.equal(out.bodyweight.maxKg, 40);
+
+  const clampedBw = sanitizeWeightRanges({ bodyweight: { minKg: -999, maxKg: -200 } });
+  assert.equal(clampedBw.bodyweight.minKg, -150);
+  assert.equal(clampedBw.bodyweight.maxKg, 60);
 });
 
 test("parseAndValidateBackup accepts v2 backup, legacy combosConfig, and rejects empty", () => {

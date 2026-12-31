@@ -1,4 +1,4 @@
-import { formatEquipmentLabel } from "../../data/exercises.js";
+import { formatEquipmentLabel, isBodyweightLoadItem } from "../../data/exercises.js";
 import { STORAGE_KEYS, safeSaveStorage } from "../../core/storage.js";
 import {
   buildRoutineFullTitle,
@@ -7,6 +7,9 @@ import {
   escapeHtml,
   extractRoutineDesc,
   formatDurationShort,
+  formatSignedWeight,
+  getBodyWeightKg,
+  getEffectiveWeightKg,
   getTodayISO,
   toKg
 } from "../../core/metrics.js";
@@ -53,7 +56,8 @@ export function createWorkoutSaveFlow({
         prList.innerHTML = summaryData.prs
           .map((p) => {
             const tags = [];
-            if (p.beatWeight) tags.push(`最大重量 ${p.newMaxWeightRaw} ${escapeHtml(p.unit)}`);
+            const dispMaxW = formatSignedWeight(p.newMaxWeightRaw, p.isBodyweightLoad);
+            if (p.beatWeight) tags.push(`最大重量 ${dispMaxW} ${escapeHtml(p.unit)}`);
             if (p.beat1RM) tags.push(`估算 1RM ${p.new1RMKg} kg`);
             return `
               <div class="gb-pill-warn border rounded-xl px-3 py-2 flex items-center justify-between gap-2">
@@ -100,17 +104,32 @@ export function createWorkoutSaveFlow({
 
       const eqLabel = formatEquipmentLabel(it.equip, it.customEquip);
       const unit = it.unit || "kg";
+      const isBw = isBodyweightLoadItem(it);
+      const bwKg = isBw ? getBodyWeightKg(state.bodyLogs, dateVal) : 0;
       const setRowsPayload = doneRows.map((r) => ({
         weight: parseFloat(r.weight) || 0,
         reps: parseInt(r.reps, 10) || 0,
         done: true
       }));
-      const rawVol = setRowsPayload.reduce((s, r) => s + r.weight * r.reps, 0);
-      const volumeKg = Math.round(unit === "lbs" ? rawVol * 0.453592 : rawVol);
+      const volumeKg = Math.round(
+        setRowsPayload.reduce((s, r) => {
+          const effKg = isBw
+            ? getEffectiveWeightKg(r.weight, unit, { ...it, bodyWeightKg: bwKg }, bwKg)
+            : toKg(r.weight, unit);
+          return s + effKg * r.reps;
+        }, 0)
+      );
       totalVolumeKg += volumeKg;
 
       const maxWeight = Math.max(...setRowsPayload.map((r) => r.weight));
-      const est1RM = Math.max(...setRowsPayload.map((r) => calcEpley1RM(toKg(r.weight, unit), r.reps)));
+      const est1RM = Math.max(
+        ...setRowsPayload.map((r) => {
+          const effKg = isBw
+            ? getEffectiveWeightKg(r.weight, unit, { ...it, bodyWeightKg: bwKg }, bwKg)
+            : toKg(r.weight, unit);
+          return calcEpley1RM(effKg, r.reps);
+        })
+      );
       const repsListStr = setRowsPayload.map((r) => r.reps).join(",");
 
       completedItems.push({
@@ -120,6 +139,7 @@ export function createWorkoutSaveFlow({
         name: `${it.name} [${eqLabel}]`,
         equip: it.equip,
         customEquip: it.customEquip || "",
+        ...(isBw && bwKg > 0 ? { bodyWeightKg: bwKg } : {}),
         weight: maxWeight,
         unit,
         repsRaw: repsListStr,
@@ -137,7 +157,7 @@ export function createWorkoutSaveFlow({
       return;
     }
 
-    const prs = detectSessionPRs(completedItems, state.workoutLogs);
+    const prs = detectSessionPRs(completedItems, state.workoutLogs, state.bodyLogs);
     const routineName = routine ? routine.short : todayDay;
     const routineNote = routine ? extractRoutineDesc(routine.short, routine.title) : "";
     const fullTitle = routine ? buildRoutineFullTitle(routine.short, routine.title) : todayDay;

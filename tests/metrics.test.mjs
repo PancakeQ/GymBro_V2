@@ -5,10 +5,18 @@ import {
   calcCompletedItemVolume,
   calcEpley1RM,
   calcLoggedItemVolume,
+  computeProportionalDayStep,
+  computeWeeklySetsStats,
+  dayNumberToIsoDate,
   detectSessionPRs,
   extractRoutineDesc,
-  isDateInPeriod
+  getBodyWeightKg,
+  getEffectiveWeightKg,
+  getLoggedItemBestMetrics,
+  isDateInPeriod,
+  isoDateToDayNumber
 } from "../src/core/metrics.js";
+import { isBodyweightLoadItem } from "../src/data/exercises.js";
 
 test("calcCompletedItemVolume preserves decimal weights and ignores unchecked sets", () => {
   const item = {
@@ -108,4 +116,102 @@ test("routine title helpers and isDateInPeriod work as expected", () => {
   assert.equal(isDateInPeriod("2026-12-15", "custom", "2026-12-01", "2026-12-20"), true);
   assert.equal(isDateInPeriod("2026-12-25", "custom", "2026-12-01", "2026-12-20"), false);
   assert.equal(isDateInPeriod("2020-01-01", "all"), true);
+});
+
+test("isBodyweightLoadItem includes pull-up/dips and excludes core/timed exercises", () => {
+  assert.equal(isBodyweightLoadItem({ libId: "pull_up", name: "引體向上", cat: "背", equip: "徒手" }), true);
+  assert.equal(isBodyweightLoadItem({ libId: "dips", name: "雙槓撐體", cat: "胸", equip: "徒手" }), true);
+  assert.equal(isBodyweightLoadItem({ libId: "plank", name: "平板支撐（秒）", cat: "核心", equip: "徒手" }), false);
+  assert.equal(isBodyweightLoadItem({ libId: "hanging_leg_raise", name: "懸垂舉腿", cat: "核心", equip: "徒手" }), false);
+  assert.equal(isBodyweightLoadItem({ libId: "custom_1", name: "棒式支撐", cat: "背", equip: "徒手" }), false);
+  assert.equal(isBodyweightLoadItem({ libId: "bench", name: "槓鈴臥推", cat: "胸", equip: "槓鈴" }), false);
+});
+
+test("bodyweight load volume & PR calculation handles negative, zero, and positive adjustments", () => {
+  const bodyLogs = [
+    { date: "2026-12-20", weight: "80.0" },
+    { date: "2026-12-30", weight: "82.0" }
+  ];
+  assert.equal(getBodyWeightKg(bodyLogs, "2026-12-25"), 80);
+  assert.equal(getBodyWeightKg(bodyLogs, "2026-12-30"), 82);
+
+  const pullUpItem = {
+    libId: "pull_up",
+    name: "引體向上",
+    cat: "背",
+    equip: "徒手",
+    unit: "kg",
+    setRows: [
+      { weight: -15, reps: 10, done: true }, // 82 - 15 = 67 kg * 10 = 670
+      { weight: 0, reps: 8, done: true },    // 82 + 0 = 82 kg * 8 = 656
+      { weight: 10, reps: 5, done: true },   // 82 + 10 = 92 kg * 5 = 460
+      { weight: 10, reps: 5, done: false }   // ignored
+    ]
+  };
+  assert.equal(getEffectiveWeightKg(-15, "kg", pullUpItem, 82), 67);
+  assert.equal(getEffectiveWeightKg(0, "kg", pullUpItem, 82), 82);
+  assert.equal(getEffectiveWeightKg(10, "kg", pullUpItem, 82), 92);
+
+  const liveVol = calcCompletedItemVolume(pullUpItem, 82);
+  assert.equal(liveVol.kgVol, 670 + 656 + 460);
+  assert.equal(liveVol.doneCount, 3);
+
+  // Historical snapshot overrides bodyLogs lookup
+  const loggedWithSnapshot = {
+    ...pullUpItem,
+    bodyWeightKg: 75,
+    setRows: [{ weight: -10, reps: 10, done: true }]
+  };
+  assert.equal(calcLoggedItemVolume(loggedWithSnapshot, bodyLogs, "2026-12-30").kgVol, 650);
+
+  const best = getLoggedItemBestMetrics({
+    libId: "pull_up",
+    name: "引體向上",
+    cat: "背",
+    equip: "徒手",
+    unit: "kg",
+    bodyWeightKg: 80,
+    setRows: [{ weight: -10, reps: 8, done: true }]
+  });
+  assert.equal(best.maxWeightRaw, -10);
+  assert.equal(best.maxWeightKg, 70);
+  assert.equal(best.isBodyweightLoad, true);
+});
+
+test("computeWeeklySetsStats aggregates this week breakdown and weekly trend", () => {
+  const logs = [
+    {
+      date: "2026-12-21",
+      items: [
+        { cat: "胸", sets: 4, setRows: [{}, {}, {}, {}] },
+        { cat: "肩", sets: 3 }
+      ]
+    },
+    {
+      date: "2026-12-29",
+      items: [
+        { cat: "下肢", sets: 5, setRows: [{}, {}, {}, {}, {}] },
+        { cat: "背", sets: 4, setRows: [{}, {}, {}, {}] }
+      ]
+    }
+  ];
+  const stats = computeWeeklySetsStats(logs, "all", "", "", "2026-12-31");
+  assert.equal(stats.thisWeekStart, "2026-12-28");
+  assert.equal(stats.thisWeekTotal, 9);
+  assert.equal(stats.thisWeekByPart["下肢"], 5);
+  assert.equal(stats.thisWeekByPart["背"], 4);
+  assert.equal(stats.weeks.length, 2);
+  assert.equal(stats.peakWeeklySets, 9);
+  assert.equal(stats.avgWeeklySets, 8);
+});
+
+test("proportional date day-number helpers preserve exact calendar spacing", () => {
+  const d24 = isoDateToDayNumber("2026-12-24");
+  const d25 = isoDateToDayNumber("2026-12-25");
+  const d30 = isoDateToDayNumber("2026-12-30");
+  assert.equal(d25 - d24, 1);
+  assert.equal(d30 - d25, 5);
+  assert.equal(dayNumberToIsoDate(d30), "2026-12-30");
+  assert.equal(computeProportionalDayStep(6), 1);
+  assert.ok(computeProportionalDayStep(30) >= 5);
 });

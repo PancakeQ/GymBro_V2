@@ -1,4 +1,4 @@
-import { EQUIPMENT_OPTIONS, formatEquipmentLabel, parseEquipmentState } from "../../data/exercises.js";
+import { EQUIPMENT_OPTIONS, formatEquipmentLabel, isBodyweightLoadItem, parseEquipmentState } from "../../data/exercises.js";
 import { STORAGE_KEYS, safeSaveStorage } from "../../core/storage.js";
 import { escapeHtml, getExercisePR } from "../../core/metrics.js";
 import { showToast } from "../../ui/toast.js";
@@ -240,13 +240,19 @@ export function createExerciseModal({
     const rawEquip = document.getElementById("custom-ex-equip")?.value;
     const codeInp = document.getElementById("custom-ex-machine-code");
     const machineCode = codeInp ? codeInp.value.trim().replace(/^機[台臺]\s*[-－—]?\s*/, "") : "";
+    const catVal = document.getElementById("custom-ex-cat")?.value || "胸";
+    const equipVal = rawEquip === "機台" && machineCode ? `機台-${machineCode}` : rawEquip;
+    const customEquipVal = rawEquip === "機台" ? machineCode : "";
+    const parsedW = parseFloat(document.getElementById("custom-ex-weight")?.value);
+    const isBw = isBodyweightLoadItem({ name, cat: catVal, equip: equipVal, customEquip: customEquipVal });
+    const resolvedWeight = Number.isFinite(parsedW) ? (isBw ? parsedW : Math.max(0, parsedW)) : 20;
     const newEx = {
       id: "custom_ex_" + Date.now(),
       name,
-      cat: document.getElementById("custom-ex-cat")?.value || "胸",
-      equip: rawEquip === "機台" && machineCode ? `機台-${machineCode}` : rawEquip,
-      customEquip: rawEquip === "機台" ? machineCode : "",
-      weight: parseFloat(document.getElementById("custom-ex-weight")?.value) || 20,
+      cat: catVal,
+      equip: equipVal,
+      customEquip: customEquipVal,
+      weight: resolvedWeight,
       unit: document.getElementById("custom-ex-unit")?.value || "kg",
       reps: document.getElementById("custom-ex-reps")?.value.trim() || "12",
       sets: parseInt(document.getElementById("custom-ex-sets")?.value, 10) || 4,

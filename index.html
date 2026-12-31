@@ -262,14 +262,16 @@
     <!-- SECTION 3: RECORDS (2 SWIPEABLE PAGES: STRENGTH CHARTS + WORKOUT HISTORY) -->
     <section id="section-records" class="hidden gb-section-stack">
       <div class="flex flex-col items-center gap-1.5">
-        <div id="rec-seg-tabs" class="seg-wrap grid-cols-2 bg-surface border-0 rounded-full p-1 w-full max-w-[280px] shadow-card" role="tablist" aria-label="紀錄分頁">
-          <div id="rec-seg-thumb" class="seg-thumb rounded-full" style="width: calc(50% - 3px); transform: translateX(0%);"></div>
-          <button data-rec-tab="0" role="tab" aria-selected="true" type="button" class="rec-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-bold text-accent-ink transition-colors">力量曲線</button>
-          <button data-rec-tab="1" role="tab" aria-selected="false" type="button" class="rec-seg-btn relative z-10 min-h-[38px] px-3 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors">訓練歷史</button>
+        <div id="rec-seg-tabs" class="seg-wrap grid-cols-3 bg-surface border-0 rounded-full p-1 w-full max-w-[340px] shadow-card" role="tablist" aria-label="紀錄分頁">
+          <div id="rec-seg-thumb" class="seg-thumb rounded-full" style="width: calc(33.333% - 2px); transform: translateX(0%);"></div>
+          <button data-rec-tab="0" role="tab" aria-selected="true" type="button" class="rec-seg-btn relative z-10 min-h-[38px] px-2.5 py-1 rounded-full text-sm font-bold text-accent-ink transition-colors whitespace-nowrap">力量曲線</button>
+          <button data-rec-tab="1" role="tab" aria-selected="false" type="button" class="rec-seg-btn relative z-10 min-h-[38px] px-2.5 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors whitespace-nowrap">每週組數</button>
+          <button data-rec-tab="2" role="tab" aria-selected="false" type="button" class="rec-seg-btn relative z-10 min-h-[38px] px-2.5 py-1 rounded-full text-sm font-semibold text-muted hover:text-ink transition-colors whitespace-nowrap">訓練歷史</button>
         </div>
         <div class="flex items-center gap-1.5 opacity-75" id="rec-dots">
           <button data-rec-dot="0" type="button" aria-label="力量曲線" class="w-4 h-1.5 rounded-full bg-accent transition-[width,background-color]"></button>
-          <button data-rec-dot="1" type="button" aria-label="訓練歷史" class="w-1.5 h-1.5 rounded-full bg-border-strong transition-[width,background-color]"></button>
+          <button data-rec-dot="1" type="button" aria-label="每週組數" class="w-1.5 h-1.5 rounded-full bg-border-strong transition-[width,background-color]"></button>
+          <button data-rec-dot="2" type="button" aria-label="訓練歷史" class="w-1.5 h-1.5 rounded-full bg-border-strong transition-[width,background-color]"></button>
         </div>
       </div>
 
@@ -341,7 +343,16 @@
             <div class="gb-card gb-card-pad space-y-3.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h3 class="text-base sm:text-lg font-bold text-ink">單項動作</h3>
-                <select id="volume-exercise-select" aria-label="選擇動作" class="bg-elevated rounded-2xl border-0 px-3 py-1.5 text-sm font-semibold text-ink max-w-[220px] sm:max-w-[260px] truncate"></select>
+                <select id="volume-exercise-select" aria-label="選擇動作" class="bg-elevated rounded-2xl border-0 px-3 py-1.5 text-sm font-semibold text-ink max-w-[200px] sm:max-w-[260px] truncate"></select>
+              </div>
+              <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" id="volume-ex-part-pills">
+                <button data-vol-part="all" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0">全部</button>
+                <button data-vol-part="下肢" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">下肢</button>
+                <button data-vol-part="胸" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">胸</button>
+                <button data-vol-part="背" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">背</button>
+                <button data-vol-part="肩" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">肩</button>
+                <button data-vol-part="手臂" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">手臂</button>
+                <button data-vol-part="核心" type="button" class="vol-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">核心</button>
               </div>
               <div class="grid grid-cols-3 gap-2 text-xs">
                 <div class="gb-tile p-3">
@@ -364,7 +375,50 @@
             </div>
           </div>
 
-          <!-- PAGE 1: WORKOUT HISTORY -->
+          <!-- PAGE 1: WEEKLY SETS -->
+          <div id="record-page-sets" class="w-full shrink-0 space-y-4">
+            <div class="gb-card gb-card-pad space-y-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-base sm:text-lg font-bold text-ink">本週組數</h2>
+                <span id="sets-this-week-range" class="text-xs text-muted tabular-nums"></span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-xs">
+                <div class="gb-tile p-3">
+                  <div class="text-muted text-xs">本週總組數</div>
+                  <div id="sets-kpi-this-week" class="text-lg sm:text-xl font-extrabold text-accent mt-0.5 tabular-nums">--</div>
+                </div>
+                <div class="gb-tile p-3">
+                  <div class="text-muted text-xs">週均組數</div>
+                  <div id="sets-kpi-avg-week" class="text-lg sm:text-xl font-extrabold text-done mt-0.5 tabular-nums">--</div>
+                </div>
+                <div class="gb-tile p-3">
+                  <div class="text-muted text-xs">單週最高</div>
+                  <div id="sets-kpi-peak-week" class="text-lg sm:text-xl font-extrabold text-highlight mt-0.5 tabular-nums">--</div>
+                </div>
+              </div>
+              <div id="sets-this-week-breakdown" class="space-y-2 pt-1"></div>
+            </div>
+
+            <div class="gb-card gb-card-pad space-y-3.5">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-base sm:text-lg font-bold text-ink">每週組數趨勢</h3>
+              </div>
+              <div class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar" id="sets-part-pills">
+                <button data-sets-part="all" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-bold bg-accent text-accent-ink whitespace-nowrap shrink-0">全部</button>
+                <button data-sets-part="下肢" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">下肢</button>
+                <button data-sets-part="胸" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">胸</button>
+                <button data-sets-part="背" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">背</button>
+                <button data-sets-part="肩" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">肩</button>
+                <button data-sets-part="手臂" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">手臂</button>
+                <button data-sets-part="核心" type="button" class="sets-part-btn px-3 py-1 rounded-full text-xs font-semibold bg-elevated text-muted hover:text-ink whitespace-nowrap shrink-0">核心</button>
+              </div>
+              <div class="relative h-60">
+                <canvas id="weeklySetsChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <!-- PAGE 2: WORKOUT HISTORY -->
           <div id="record-page-history" class="w-full shrink-0 space-y-4">
             <div class="gb-card gb-card-pad space-y-3.5">
               <div class="flex flex-wrap items-center justify-between gap-3">
@@ -805,7 +859,7 @@
             <div class="flex items-center justify-end">
               <button id="reset-weight-ranges-btn" type="button" class="min-h-[32px] px-3 py-1 rounded-full bg-surface text-muted text-[11px] font-semibold">恢復預設</button>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div class="bg-surface rounded-2xl p-3 space-y-2">
                 <div class="flex items-center justify-between">
                   <span class="font-semibold text-done">小區間</span>
@@ -851,6 +905,22 @@
                   <div>
                     <label for="range-large-max" class="block text-[10px] text-muted mb-1">最大</label>
                     <input id="range-large-max" type="number" inputmode="decimal" min="5" max="500" step="2.5" class="weight-range-input w-full bg-elevated rounded-xl px-2.5 py-1.5 text-ink tabular-nums border-0" />
+                  </div>
+                </div>
+              </div>
+              <div class="bg-surface rounded-2xl p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="font-semibold text-highlight">徒手調整</span>
+                  <span class="text-[10px] text-muted">輔助負重 / 負重</span>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label for="range-bodyweight-min" class="block text-[10px] text-muted mb-1">最小 (負)</label>
+                    <input id="range-bodyweight-min" type="number" inputmode="text" min="-150" max="0" step="1" class="weight-range-input w-full bg-elevated rounded-xl px-2.5 py-1.5 text-ink tabular-nums border-0" />
+                  </div>
+                  <div>
+                    <label for="range-bodyweight-max" class="block text-[10px] text-muted mb-1">最大 (正)</label>
+                    <input id="range-bodyweight-max" type="number" inputmode="decimal" min="10" max="200" step="1" class="weight-range-input w-full bg-elevated rounded-xl px-2.5 py-1.5 text-ink tabular-nums border-0" />
                   </div>
                 </div>
               </div>

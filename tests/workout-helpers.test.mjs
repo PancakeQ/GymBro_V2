@@ -5,8 +5,10 @@ import {
   findLatestLoggedExercise,
   getWeekStartISO,
   hasAnyActiveDraftProgress,
-  hasDoneSetsInItems
+  hasDoneSetsInItems,
+  patchDraftsFromExercise
 } from "../src/features/workout/helpers.js";
+import { alignUnlockedRowWeightsToTier } from "../src/ui/wheel.js";
 
 test("ensureSetRows preserves decimal weight and comma-separated reps", () => {
   const item = { weight: 32.5, reps: "12,10,8", sets: 3 };
@@ -69,4 +71,74 @@ test("draft progress and week start helpers handle edge cases", () => {
     }),
     true
   );
+});
+
+test("patchDraftsFromExercise updates metadata without losing done checkmarks or weights", () => {
+  const todayPlanItems = [
+    {
+      libId: "ohp",
+      name: "槓鈴肩推",
+      cat: "肩",
+      equip: "槓鈴",
+      customEquip: "",
+      weightTier: "large",
+      setRows: [
+        { weight: 32.5, reps: 10, done: true },
+        { weight: 32.5, reps: 8, done: false }
+      ],
+      note: "穩穩推"
+    }
+  ];
+  const draftItemsByDay = {
+    ppl_push: todayPlanItems,
+    ppl_legs: [{ libId: "squat", name: "槓鈴深蹲", cat: "下肢", setRows: [{ weight: 80, reps: 8, done: true }] }]
+  };
+
+  const patchedCount = patchDraftsFromExercise(todayPlanItems, draftItemsByDay, "ohp", {
+    name: "Overhead Press",
+    cat: "肩",
+    equip: "槓鈴",
+    customEquip: "",
+    weightTier: "medium"
+  });
+
+  assert.equal(patchedCount, 1);
+  assert.equal(todayPlanItems[0].name, "Overhead Press");
+  assert.equal(todayPlanItems[0].weightTier, "medium");
+  assert.equal(todayPlanItems[0].setRows[0].done, true);
+  assert.equal(todayPlanItems[0].setRows[0].weight, 32.5);
+  assert.equal(todayPlanItems[0].note, "穩穩推");
+  assert.equal(draftItemsByDay.ppl_legs[0].setRows[0].done, true);
+});
+
+test("alignUnlockedRowWeightsToTier snaps off-grid unlocked weights and preserves done rows", () => {
+  const item = {
+    libId: "ohp",
+    name: "Overhead Press",
+    equip: "槓鈴",
+    unit: "kg",
+    weightTier: "large", // ±2.5 kg
+    weight: 32,
+    setRows: [
+      { weight: 32, reps: 10, done: false },
+      { weight: 32, reps: 8, done: true } // already locked, must stay 32
+    ]
+  };
+  alignUnlockedRowWeightsToTier(item, { large: { minKg: 0, maxKg: 180 } });
+  assert.equal(item.setRows[0].weight, 32.5);
+  assert.equal(item.weight, 32.5);
+  assert.equal(item.setRows[1].weight, 32);
+
+  const bwItem = {
+    libId: "pull_up",
+    name: "引體向上",
+    cat: "背",
+    equip: "徒手",
+    unit: "kg",
+    weightTier: "medium", // ±1 kg
+    weight: -12.4,
+    setRows: [{ weight: -12.4, reps: 8, done: false }]
+  };
+  alignUnlockedRowWeightsToTier(bwItem, { bodyweight: { minKg: -60, maxKg: 60 } });
+  assert.equal(bwItem.setRows[0].weight, -12);
 });

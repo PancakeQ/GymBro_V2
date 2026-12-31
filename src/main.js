@@ -113,14 +113,18 @@ function bootstrap() {
 
   bodyMod = initBodyModule({
     state,
-    onBodyWeightChanged: () => nutritionMod?.updateNutritionCalc(),
+    onBodyWeightChanged: () => {
+      nutritionMod?.updateNutritionCalc();
+      workoutMod?.renderTodayPage();
+      recordsMod?.renderCharts();
+    },
     onDataChanged: notifyDataChanged
   });
 
   recordsMod = initRecordsModule({
     state,
     getAllExercises: () => workoutMod.getAllExercises(),
-    onLogsChanged: () => workoutMod.reloadFromState(),
+    onLogsChanged: () => workoutMod.refreshWithoutReset(),
     onDataChanged: notifyDataChanged
   });
 
@@ -141,6 +145,12 @@ function bootstrap() {
       nutritionMod.updateNutritionCalc();
       workoutMod.renderTodayPage();
     },
+    hasActiveWorkoutProgress: () => workoutMod.hasActiveProgress(),
+    onExerciseUpdated: (libId, payload) => {
+      workoutMod.syncExerciseMetadata(libId, payload);
+      recordsMod.renderCharts();
+    },
+    onExercisesOrRangesChanged: () => workoutMod.refreshWithoutReset(),
     onRoutinesChanged: () => workoutMod.reloadFromState(),
     onFullReload: () => {
       workoutMod.reloadFromState();

@@ -1,9 +1,11 @@
-import { formatEquipmentLabel } from "../data/exercises.js";
+import { formatEquipmentLabel, isBodyweightLoadItem } from "../data/exercises.js";
 import { STORAGE_KEYS, safeLoadStorage, safeSaveStorage } from "../core/storage.js";
 import {
   calcCompletedItemVolume,
   escapeHtml,
   extractRoutineDesc,
+  formatSignedWeight,
+  getBodyWeightKg,
   getExercisePR,
   getTodayISO
 } from "../core/metrics.js";
@@ -13,6 +15,7 @@ import { getPartIconName, iconHtml } from "../ui/icons.js";
 import { animateNumber, triggerHaptic } from "../ui/animations.js";
 import {
   WEIGHT_TIER_META,
+  alignUnlockedRowWeightsToTier,
   getRepsWheelOptions,
   getWeightStepForItem,
   getWeightTierForItem,
@@ -35,7 +38,8 @@ import {
   getVisibleRoutines,
   getWeeklyCountsMap,
   hasAnyActiveDraftProgress,
-  hasDoneSetsInItems
+  hasDoneSetsInItems,
+  patchDraftsFromExercise
 } from "./workout/helpers.js";
 import { createWorkoutTimers } from "./workout/timers.js";
 import { createWorkoutSaveFlow } from "./workout/saveFlow.js";
@@ -55,6 +59,9 @@ export function initWorkoutModule(ctx) {
   let draftItemsByDay = {};
   let manualDateOverride = false;
   let activeExerciseSheetIdx = null;
+  let lastUnlockedRowKey = null;
+  let lastUnlockedAt = 0;
+  let armedDoneBtnKey = null;
 
   function currentDateISO() {
     return document.getElementById("today-date")?.value || getTodayISO();
@@ -199,8 +206,9 @@ export function initWorkoutModule(ctx) {
 
   function updateTodayVolumeDisplays() {
     let totalKg = 0;
+    const bwKg = getBodyWeightKg(state.bodyLogs, currentDateISO());
     todayPlanItems.forEach((it, idx) => {
-      const v = calcCompletedItemVolume(it);
+      const v = calcCompletedItemVolume(it, bwKg);
       totalKg += v.kgVol;
       const el = document.getElementById(`today-card-vol-${idx}`);
       if (el) {
@@ -396,7 +404,11 @@ export function initWorkoutModule(ctx) {
           }
 
           const refData = getLatestReferenceData(state, item);
-          const prData = getExercisePR(item, state.workoutLogs);
+          const prData = getExercisePR(item, state.workoutLogs, state.bodyLogs);
+          const isBw = isBodyweightLoadItem(item);
+          const bwKg = isBw ? getBodyWeightKg(state.bodyLogs, currentDateISO()) : 0;
+          const weightFmt = isBw ? (val) => formatSignedWeight(val, true) : null;
+          alignUnlockedRowWeightsToTier(item, state.prefs.weightRanges);
           const rowsHtml = rows
             .map((row, sIdx) => {
               const isNewSet = justAddedSetKey === `${idx}-${sIdx}`;
@@ -410,7 +422,7 @@ export function initWorkoutModule(ctx) {
                     <span class="w-7 h-7 rounded-full text-xs font-bold tabular-nums flex items-center justify-center ${row.done ? "bg-done text-done-ink" : "bg-surface text-muted"}">${sIdx + 1}</span>
                   </div>
                   <div class="col-span-4 flex items-center justify-center">
-                    ${renderWheelPicker("weight", idx, sIdx, row.weight, weightOpts, item.unit, rowLocked)}
+                    ${renderWheelPicker("weight", idx, sIdx, row.weight, weightOpts, item.unit, rowLocked, weightFmt)}
                   </div>
                   <div class="col-span-4 flex items-center justify-center">
                     ${renderWheelPicker("reps", idx, sIdx, row.reps, repsWheelOpts, "次", rowLocked)}
@@ -460,10 +472,17 @@ export function initWorkoutModule(ctx) {
                     <span>參考 ${escapeHtml(refData.summary)}</span>
                     ${
                       prData.appearances > 0
-                        ? `<span class="text-muted font-medium">PR ${prData.maxWeightRaw} ${escapeHtml(prData.maxWeightUnit)}</span>`
+                        ? `<span class="text-muted font-medium">PR ${escapeHtml(formatSignedWeight(prData.maxWeightRaw, prData.isBodyweightLoad))} ${escapeHtml(prData.maxWeightUnit)}</span>`
                         : ""
                     }
                   </div>
+                  ${
+                    isBw
+                      ? `<div class="text-[11px] text-accent">${
+                          bwKg > 0 ? `自重計算：體重 ${bwKg} kg + 調整重` : "自重計算：請先於體態頁記錄體重"
+                        }</div>`
+                      : ""
+                  }
                   ${refData.note ? `<div class="text-[11px] text-muted">上次備註：${escapeHtml(refData.note)}</div>` : ""}
                 </div>
               </div>
@@ -587,10 +606,13 @@ export function initWorkoutModule(ctx) {
         const nextUnit = oldUnit === "lbs" ? "kg" : "lbs";
         const factor = nextUnit === "lbs" ? 2.20462 : 0.453592;
         const step = getWeightStepForItem(item, nextUnit);
+        const isBw = isBodyweightLoadItem(item);
         rows.forEach((r) => {
           const converted = (parseFloat(r.weight) || 0) * factor;
-          r.weight = Math.max(0, Math.round(converted / step) * step);
+          const snapped = Math.round(converted / step) * step;
+          r.weight = isBw ? snapped : Math.max(0, snapped);
           r.weight = Math.round(r.weight * 10) / 10;
+          if (r.weight === 0) r.weight = 0;
         });
         delete item._tierOrigWeights;
         item.unit = nextUnit;
@@ -626,13 +648,22 @@ export function initWorkoutModule(ctx) {
     });
 
     document.querySelectorAll(".today-set-done-btn").forEach((btn) => {
+      btn.addEventListener("pointerdown", () => {
+        if (Date.now() - lastUnlockedAt > 120) {
+          armedDoneBtnKey = `${btn.dataset.idx}-${btn.dataset.setIdx}`;
+        }
+      });
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const rowEl = btn.closest(".set-row-item");
-        if (rowEl?.dataset.holdUnlocked === "true") return;
-        flushActiveWheels();
         const idx = parseInt(btn.dataset.idx, 10);
         const sIdx = parseInt(btn.dataset.setIdx, 10);
+        const key = `${idx}-${sIdx}`;
+        if (key === lastUnlockedRowKey && Date.now() - lastUnlockedAt < 900 && armedDoneBtnKey !== key) {
+          return;
+        }
+        lastUnlockedRowKey = null;
+        armedDoneBtnKey = null;
+        flushActiveWheels();
         const item = todayPlanItems[idx];
         if (!item) return;
         const rows = ensureSetRows(item);
@@ -641,9 +672,18 @@ export function initWorkoutModule(ctx) {
           showToast("長按此列可解鎖", { durationMs: 1500 });
           return;
         }
+        const weightDrum = document.querySelector(`.wheel-drum[data-wheel-type="weight"][data-idx="${idx}"][data-set-idx="${sIdx}"]`);
+        const drumVal = weightDrum ? parseFloat(weightDrum.getAttribute("aria-valuenow")) : NaN;
+        if (Number.isFinite(drumVal)) {
+          rows[sIdx].weight = drumVal;
+        } else {
+          rows[sIdx].weight = snapWeightToTier(rows[sIdx].weight, item.unit, item, state.prefs.weightRanges);
+        }
+        delete item._tierOrigWeights;
+        item.weight = rows[0].weight;
         rows[sIdx].done = true;
         triggerHaptic(12);
-        justCheckedSetKey = `${idx}-${sIdx}`;
+        justCheckedSetKey = key;
         if (timers.workoutSession.status === "idle") timers.startWorkoutSession(true);
         timers.startRestTimer(parseInt(state.prefs.restSec, 10) || 90);
         renderTodayPage();
@@ -656,6 +696,7 @@ export function initWorkoutModule(ctx) {
       let sx = 0;
       let sy = 0;
       const clearRowHold = () => {
+        rowEl.classList.remove("row-unlock-holding");
         if (holdTimer) {
           clearTimeout(holdTimer);
           holdTimer = null;
@@ -668,21 +709,38 @@ export function initWorkoutModule(ctx) {
         sx = e.clientX;
         sy = e.clientY;
         clearRowHold();
+        rowEl.classList.add("row-unlock-holding");
         const idx = parseInt(rowEl.dataset.cardIdx, 10);
         const sIdx = parseInt(rowEl.dataset.setRowIdx, 10);
         holdTimer = setTimeout(() => {
           holdTimer = null;
+          rowEl.classList.remove("row-unlock-holding");
           const rows = todayPlanItems[idx] ? ensureSetRows(todayPlanItems[idx]) : null;
           if (rows && rows[sIdx] && rows[sIdx].done) {
-            rowEl.dataset.holdUnlocked = "true";
+            lastUnlockedRowKey = `${idx}-${sIdx}`;
+            lastUnlockedAt = Date.now();
+            armedDoneBtnKey = null;
             rows[sIdx].done = false;
             triggerHaptic(15);
+            const suppressSyntheticClick = (ev) => {
+              const targetRow = ev.target.closest?.(`.set-row-item[data-card-idx="${idx}"][data-set-row-idx="${sIdx}"]`);
+              if (targetRow && Date.now() - lastUnlockedAt < 450) {
+                ev.preventDefault();
+                ev.stopPropagation();
+              }
+              cleanupSuppressor();
+            };
+            const cleanupSuppressor = () => {
+              document.removeEventListener("click", suppressSyntheticClick, true);
+            };
+            document.addEventListener("click", suppressSyntheticClick, true);
+            setTimeout(cleanupSuppressor, 450);
             renderTodayPage();
           }
         }, rowHoldMs);
       });
       rowEl.addEventListener("pointermove", (e) => {
-        if (holdTimer && (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10)) clearRowHold();
+        if (holdTimer && (Math.abs(e.clientX - sx) > 14 || Math.abs(e.clientY - sy) > 14)) clearRowHold();
       });
       rowEl.addEventListener("pointerup", clearRowHold);
       rowEl.addEventListener("pointercancel", clearRowHold);
@@ -892,6 +950,22 @@ export function initWorkoutModule(ctx) {
   });
   window.addEventListener("pagehide", saveTodayDraft);
 
+  function syncExerciseMetadata(libId, patch) {
+    patchDraftsFromExercise(todayPlanItems, draftItemsByDay, libId, patch);
+    saveTodayDraft();
+    renderTodayPage();
+  }
+
+  function refreshWithoutReset() {
+    renderTodayPage();
+  }
+
+  function hasActiveProgress() {
+    if (hasDoneSetsInItems(todayPlanItems)) return true;
+    if (Object.values(draftItemsByDay).some((list) => hasDoneSetsInItems(list))) return true;
+    return timers.workoutSession.status !== "idle";
+  }
+
   function reloadFromState() {
     draftItemsByDay = {};
     clearTodayDraft();
@@ -919,6 +993,9 @@ export function initWorkoutModule(ctx) {
     renderRestTimerUI: timers.renderRestTimerUI,
     isRestActive: timers.isRestActive,
     syncDateIfNeeded,
+    syncExerciseMetadata,
+    refreshWithoutReset,
+    hasActiveProgress,
     reloadFromState
   };
 }

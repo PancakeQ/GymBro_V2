@@ -1,6 +1,7 @@
 import Chart from "chart.js/auto";
 import { STORAGE_KEYS, safeSaveStorage } from "../core/storage.js";
-import { escapeHtml, getTodayISO, isDateInPeriod } from "../core/metrics.js";
+import { escapeHtml, getTodayISO, isDateInPeriod, isoDateToDayNumber } from "../core/metrics.js";
+import { buildProportionalDateXAxis } from "../ui/chartScale.js";
 import { showToast } from "../ui/toast.js";
 import { openConfirmDeleteModal } from "../ui/modal.js";
 import { bindLongPress } from "../ui/gestures.js";
@@ -118,30 +119,29 @@ export function initBodyModule(ctx) {
       waist: { label: "腰圍 (cm)", unit: "cm", color: theme.s1 }
     };
     const meta = metricMeta[activeBodyMetric] || metricMeta.weight;
-    const fullDates = sorted.length ? sorted.map((d) => d.date) : [];
-    const labels = sorted.length ? sorted.map((d) => d.date.slice(5)) : ["尚無紀錄"];
-    const values = sorted.length
-      ? sorted.map((d) => {
-          const v = parseFloat(d[activeBodyMetric]);
-          return isNaN(v) ? null : v;
-        })
-      : [null];
+    const points = [];
+    sorted.forEach((d) => {
+      const v = parseFloat(d[activeBodyMetric]);
+      const dayNum = isoDateToDayNumber(d.date);
+      if (!isNaN(v) && dayNum !== null) {
+        points.push({ x: dayNum, y: v, date: d.date });
+      }
+    });
 
-    const validVals = values.filter((v) => v !== null && !isNaN(v));
-    const latestVal = validVals.length ? validVals[validVals.length - 1] : null;
-    const firstVal = validVals.length ? validVals[0] : null;
+    const latestVal = points.length ? points[points.length - 1].y : null;
+    const firstVal = points.length ? points[0].y : null;
 
     const latestEl = document.getElementById("rec-body-latest");
     const deltaEl = document.getElementById("rec-body-delta");
     if (latestEl) latestEl.textContent = latestVal !== null ? `${latestVal} ${meta.unit}` : "--";
     if (deltaEl) {
-      if (validVals.length >= 2) {
+      if (points.length >= 2) {
         const diff = (latestVal - firstVal).toFixed(1);
         const good = activeBodyMetric === "muscle" ? parseFloat(diff) >= 0 : parseFloat(diff) <= 0;
         deltaEl.textContent = `${diff > 0 ? "+" : ""}${diff} ${meta.unit}`;
         deltaEl.className = `text-lg font-extrabold mt-0.5 whitespace-nowrap tabular-nums ${good ? "text-done" : "text-warn"}`;
       } else {
-        deltaEl.textContent = validVals.length === 1 ? "首筆基準" : "尚待累積";
+        deltaEl.textContent = points.length === 1 ? "首筆基準" : "尚待累積";
         deltaEl.className = "text-lg font-extrabold text-muted mt-0.5 whitespace-nowrap tabular-nums";
       }
     }
@@ -154,19 +154,18 @@ export function initBodyModule(ctx) {
     bodyChartInstance = new Chart(c2d, {
       type: "line",
       data: {
-        labels,
         datasets: [
           {
             label: meta.label,
-            data: values,
+            data: points,
             borderColor: meta.color,
             backgroundColor: gradient,
             pointBackgroundColor: meta.color,
             fill: true,
             borderWidth: 2.2,
-            tension: 0.3,
-            spanGaps: true,
-            pointRadius: validVals.length === 1 ? 4 : 0,
+            cubicInterpolationMode: "monotone",
+            tension: 0.25,
+            pointRadius: points.length <= 16 ? 3 : 0,
             pointHoverRadius: 6,
             pointHoverBackgroundColor: meta.color,
             pointHoverBorderColor: theme.ink,
@@ -178,7 +177,7 @@ export function initBodyModule(ctx) {
       options: {
         responsive: true,
         maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        interaction: { mode: "nearest", axis: "x", intersect: false },
         events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
         plugins: {
           legend: {
@@ -199,16 +198,17 @@ export function initBodyModule(ctx) {
             borderColor: theme.border,
             borderWidth: 1,
             callbacks: {
-              title: (items) => {
-                const idx = items?.[0]?.dataIndex;
-                return (typeof idx === "number" && fullDates[idx]) || items?.[0]?.label || "";
-              },
+              title: (items) => items?.[0]?.raw?.date || "",
               label: (ctxTip) => `${meta.label}：${ctxTip.parsed.y} ${meta.unit}`
             }
           }
         },
         scales: {
-          x: { ticks: { color: theme.tick, font: { size: 11 } }, grid: { color: theme.grid } },
+          x: buildProportionalDateXAxis({
+            dayNumbers: points.map((p) => p.x),
+            theme,
+            granularity: "day"
+          }),
           y: {
             ticks: { color: theme.tick, font: { size: 11 }, maxTicksLimit: 5 },
             grid: { color: theme.grid },

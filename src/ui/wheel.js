@@ -1,4 +1,5 @@
 import { escapeHtml } from "../core/metrics.js";
+import { isBodyweightLoadItem } from "../data/exercises.js";
 
 export const WHEEL_ITEM_H = 40;
 
@@ -58,12 +59,22 @@ export function getWeightStepForItem(item, unitOverride) {
 export function getWeightWheelOptions(centerWeight, unit, item, weightRangesPref) {
   const tier = getWeightTierForItem(item);
   const step = getWeightStepForItem(item, unit);
-  const range = (weightRangesPref && weightRangesPref[tier]) || { minKg: 0, maxKg: 180 };
-  const curNum = parseFloat(centerWeight) || 0;
+  const isBw = isBodyweightLoadItem(item);
+  const range = isBw
+    ? (weightRangesPref && weightRangesPref.bodyweight) || { minKg: -60, maxKg: 60 }
+    : (weightRangesPref && weightRangesPref[tier]) || { minKg: 0, maxKg: 180 };
 
   let minVal;
   let maxVal;
-  if (unit === "lbs") {
+  if (isBw) {
+    if (unit === "lbs") {
+      minVal = Math.min(0, Math.floor((range.minKg * 2.20462) / step) * step);
+      maxVal = Math.max(0, Math.ceil((range.maxKg * 2.20462) / step) * step);
+    } else {
+      minVal = Math.min(0, Math.floor(range.minKg / step) * step);
+      maxVal = Math.max(0, Math.ceil(range.maxKg / step) * step);
+    }
+  } else if (unit === "lbs") {
     minVal = Math.max(0, Math.floor((range.minKg * 2.20462) / step) * step);
     maxVal = Math.max(minVal + step * 5, Math.ceil((range.maxKg * 2.20462) / step) * step);
   } else {
@@ -73,7 +84,8 @@ export function getWeightWheelOptions(centerWeight, unit, item, weightRangesPref
 
   const opts = [];
   for (let v = minVal; v <= maxVal + 0.0001; v += step) {
-    opts.push(Math.round(v * 10) / 10);
+    const rounded = Math.round(v * 10) / 10;
+    opts.push(rounded === 0 ? 0 : rounded);
   }
   return opts;
 }
@@ -94,6 +106,19 @@ export function snapWeightToTier(weight, unit, item, weightRangesPref) {
   return best;
 }
 
+export function alignUnlockedRowWeightsToTier(item, weightRangesPref) {
+  if (!item || !Array.isArray(item.setRows)) return;
+  const unit = item.unit || "kg";
+  item.setRows.forEach((r) => {
+    if (r && !r.done) {
+      r.weight = snapWeightToTier(r.weight, unit, item, weightRangesPref);
+    }
+  });
+  if (item.setRows[0] && !item.setRows[0].done) {
+    item.weight = item.setRows[0].weight;
+  }
+}
+
 export function getRepsWheelOptions() {
   const opts = [];
   for (let i = 0; i <= 30; i++) opts.push(i);
@@ -101,7 +126,7 @@ export function getRepsWheelOptions() {
   return opts;
 }
 
-export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, isLocked = false) {
+export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, isLocked = false, formatVal = null) {
   const curNum = parseFloat(currentVal) || 0;
   let bestIdx = 0;
   let minDiff = Infinity;
@@ -115,8 +140,9 @@ export function renderWheelPicker(type, idx, sIdx, currentVal, options, suffix, 
   const itemsHtml = options
     .map((val, i) => {
       const isSel = i === bestIdx;
-      const numSize = String(val).length >= 5 ? "text-base" : "text-lg";
-      return `<div data-wheel-val="${val}" class="wheel-item pr-6 pl-1 whitespace-nowrap transition-colors ${isSel ? `${numSize} font-extrabold text-ink` : "text-sm text-muted opacity-65"}">${val}</div>`;
+      const disp = formatVal ? formatVal(val) : String(val);
+      const numSize = String(disp).length >= 5 ? "text-base" : "text-lg";
+      return `<div data-wheel-val="${val}" class="wheel-item pr-6 pl-1 whitespace-nowrap transition-colors ${isSel ? `${numSize} font-extrabold text-ink` : "text-sm text-muted opacity-65"}">${disp}</div>`;
     })
     .join("");
 
